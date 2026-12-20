@@ -237,7 +237,7 @@ sealed partial class TuningWindow
         sharpSection.AddPrimary(SliderRow(sharpen, value => value == 0 ? "Off" : value + "%"));
         sharpNote = new Label
         {
-            Text = ColorEngine.SharpnessNote, ForeColor = Ui.Muted, Font = Ui.Small, Height = 38, AutoSize = false,
+            Text = ColorEngine.SharpnessNote, ForeColor = Ui.Muted, Font = Ui.Small, Height = 52, AutoSize = false,
             TextAlign = ContentAlignment.TopLeft, Margin = Padding.Empty
         };
         sharpSection.AddPrimary(sharpNote);
@@ -271,7 +271,11 @@ sealed partial class TuningWindow
 
     void RefreshSharpNote()
     {
-        if (sharpNote != null) sharpNote.Text = ColorEngine.SharpnessNote;
+        if (sharpNote == null) return;
+        sharpNote.Text = sharpFailed
+            ? "Not applied: " + ColorEngine.SharpnessNote + " Most gaming monitors only expose sharpness in their own on-screen menu."
+            : ColorEngine.SharpnessNote;
+        sharpNote.ForeColor = sharpFailed ? Ui.Danger : Ui.Muted;
     }
 
     Control BuildCurvesTab()

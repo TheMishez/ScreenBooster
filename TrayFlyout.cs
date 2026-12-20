@@ -178,7 +178,7 @@ sealed partial class TuningWindow
             open.Padding = reset.Padding = quit.Padding = Padding.Empty;
             open.Click += (sender, args) => { Hide(); owner.ShowWindow(); };
             reset.Click += (sender, args) => { owner.Restore(true); owner.UpdateTray(); Sync(); };
-            quit.Click += (sender, args) => { Hide(); owner.ShowWindow(); owner.Close(); };
+            quit.Click += (sender, args) => { Hide(); owner.QuitApp(); };
             Controls.AddRange(new Control[] { open, reset, quit });
 
             Deactivate += (sender, args) => { hiddenAt = DateTime.UtcNow; Hide(); };

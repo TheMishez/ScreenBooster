@@ -22,7 +22,7 @@ sealed partial class TuningWindow
 
     void StartProfiles()
     {
-        tray = new NotifyIcon { Icon = TrayIcon(), Visible = true };
+        tray = new NotifyIcon { Icon = AppIcon(), Visible = true };
         tray.MouseUp += (sender, args) =>
         {
             if (args.Button == MouseButtons.Right) ShowFlyout();
@@ -180,8 +180,10 @@ sealed partial class TuningWindow
             }
             var effective = Effective(values);
             var adjusted = BuildRampFromValues(baseline, effective);
+            SnapshotOthers(device);
             if (Native.SetDeviceGammaRamp(dc, adjusted))
             {
+                KeepOthersUntouched(device, adjusted);
                 original = baseline;
                 activeDevice = device;
                 activeProfile = executable;
@@ -215,6 +217,29 @@ sealed partial class TuningWindow
             if (!int.TryParse(fields[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out values[i]) ||
                 values[i] < sliders[i].Minimum || values[i] > sliders[i].Maximum) return null;
         return values;
+    }
+
+    bool quitting, trayHintShown;
+    static Icon appIcon;
+
+    internal void QuitApp()
+    {
+        quitting = true;
+        Close();
+    }
+
+    // The EZ icon (embedded .ico), used for the window, taskbar and tray. Falls back to a drawn icon.
+    Icon AppIcon()
+    {
+        if (appIcon != null) return appIcon;
+        try
+        {
+            using (var stream = typeof(TuningWindow).Assembly.GetManifestResourceStream("ScreenBooster.EZGG.ico"))
+                if (stream != null) appIcon = new Icon(stream);
+        }
+        catch (ArgumentException) { }
+        if (appIcon == null) appIcon = TrayIcon();
+        return appIcon;
     }
 
     Icon TrayIcon()

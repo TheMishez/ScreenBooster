@@ -190,11 +190,22 @@ static class ColorEngine
     static bool magStarted;
     public static bool MatrixActive { get { return magStarted; } }
 
+    static float[] lastMatrix;
+
+    static bool SameMatrix(float[] a, float[] b)
+    {
+        if (a == null || b == null) return false;
+        for (int i = 0; i < a.Length; i++) if (Math.Abs(a[i] - b[i]) > 0.0005f) return false;
+        return true;
+    }
+
     public static bool SetScreenMatrix(float[] m)
     {
         try
         {
-            if (m == null) { ResetScreenMatrix(); return true; }
+            if (m == null) { if (lastMatrix != null || magStarted) { ResetScreenMatrix(); } lastMatrix = null; return true; }
+            // Windows re-composes the whole desktop on every call, so repeats are skipped.
+            if (magStarted && SameMatrix(m, lastMatrix)) return true;
             if (!magStarted)
             {
                 if (!MagInitialize()) return false;
@@ -207,7 +218,9 @@ static class ColorEngine
                     effect.Transform[row * 5 + col] = m[col * 3 + row];
             effect.Transform[18] = 1;
             effect.Transform[24] = 1;
-            return MagSetFullscreenColorEffect(ref effect);
+            bool done = MagSetFullscreenColorEffect(ref effect);
+            if (done) lastMatrix = (float[])m.Clone();
+            return done;
         }
         catch (DllNotFoundException) { return false; }
         catch (EntryPointNotFoundException) { return false; }
@@ -226,6 +239,7 @@ static class ColorEngine
         catch (DllNotFoundException) { }
         catch (EntryPointNotFoundException) { }
         magStarted = false;
+        lastMatrix = null;
     }
 
     // ---- Monitor sharpness over DDC/CI (VCP code 0x87). Only changes the monitor if it supports it. ----
@@ -254,8 +268,11 @@ static class ColorEngine
     static bool sharpOpen;
     public static string SharpnessNote = "Uses your monitor's own sharpness control (DDC/CI). 0 leaves the monitor alone.";
 
+    static readonly object sharpLock = new object();
+
     public static bool SetSharpness(Rectangle bounds, int percent)
     {
+        lock (sharpLock)
         try
         {
             if (!sharpOpen && !OpenSharpness(bounds)) return false;
@@ -298,6 +315,8 @@ static class ColorEngine
 
     public static void RestoreSharpness()
     {
+        lock (sharpLock)
+        {
         if (!sharpOpen) return;
         try
         {
@@ -308,6 +327,7 @@ static class ColorEngine
         catch (EntryPointNotFoundException) { }
         sharpOpen = false;
         sharpMonitors = null;
+        }
     }
 
     public static bool SharpnessSession { get { return sharpOpen; } }

@@ -153,8 +153,21 @@ sealed partial class TuningWindow : Form
             else
                 RevertPreview();
         };
+        Icon = AppIcon();
         FormClosing += (sender, args) =>
         {
+            // The X hides to the tray. Quit from the tray's right-click popup.
+            if (args.CloseReason == CloseReason.UserClosing && !quitting)
+            {
+                args.Cancel = true;
+                Hide();
+                if (!trayHintShown && tray != null)
+                {
+                    trayHintShown = true;
+                    tray.ShowBalloonTip(3000, "ScreenBooster is still running", "Right-click the tray icon to open or quit.", ToolTipIcon.Info);
+                }
+                return;
+            }
             if (!Restore(false) && args.CloseReason == CloseReason.UserClosing)
                 args.Cancel = MessageBox.Show(this, "Windows could not restore the display. Exit anyway?", Text,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes;
@@ -358,15 +371,23 @@ sealed partial class TuningWindow : Form
         IntPtr dc = Native.CreateDC("DISPLAY", device, null, IntPtr.Zero);
         try
         {
-            var current = new ushort[768];
-            if (dc == IntPtr.Zero || !Native.GetDeviceGammaRamp(dc, current))
+            bool wasApplied = original != null;
+            ushort[] current = null;
+            // While tuning is already active the saved baseline is reused, so dragging a slider skips the slow read.
+            if (original == null || trial)
             {
-                status.Text = "Windows could not read this display's gamma ramp.";
-                return false;
+                current = new ushort[768];
+                if (dc == IntPtr.Zero || !Native.GetDeviceGammaRamp(dc, current))
+                {
+                    status.Text = "Windows could not read this display's gamma ramp.";
+                    return false;
+                }
             }
+            if (dc == IntPtr.Zero) return false;
             var baseline = original ?? current;
             var effective = Effective(values);
             var adjusted = BuildRampFromValues(baseline, effective);
+            if (original == null) SnapshotOthers(device);
             if (!Native.SetDeviceGammaRamp(dc, adjusted))
             {
                 status.Text = "Windows rejected this adjustment. Try smaller changes or use SDR.";
@@ -375,6 +396,7 @@ sealed partial class TuningWindow : Form
             original = baseline;
             activeDevice = device;
             lastWritten = adjusted;
+            KeepOthersUntouched(device, adjusted);
             ApplyExtras(effective, choice.Screen.Bounds);
             appliedValues = effective;
             ScheduleObsSync();
@@ -387,7 +409,7 @@ sealed partial class TuningWindow : Form
                 timer.Start();
             }
             else if (timer.Enabled) EndCountdown();
-            UpdateTray();
+            if (!wasApplied || trial) UpdateTray();
             return true;
         }
         finally { if (dc != IntPtr.Zero) Native.DeleteDC(dc); }
@@ -432,6 +454,7 @@ sealed partial class TuningWindow : Form
         activeProfile = null;
         original = null;
         activeDevice = null;
+        RestoreOthers();
         ClearExtras();
         appliedValues = null;
         lastWritten = null;

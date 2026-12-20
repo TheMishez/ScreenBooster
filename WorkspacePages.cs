@@ -49,13 +49,6 @@ sealed partial class TuningWindow
         railFooter.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         stateChip = new StatusPill { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
         railFooter.Controls.Add(stateChip, 0, 0);
-        var hide = new FlatButton
-        {
-            Text = "Hide to tray", Kind = ButtonKind.Ghost, AutoSize = false, Dock = DockStyle.Fill,
-            Margin = Padding.Empty, MinimumSize = Size.Empty
-        };
-        hide.Click += (sender, args) => Hide();
-        railFooter.Controls.Add(hide, 0, 1);
         rail.Controls.Add(railFooter, 0, 2);
         rail.Paint += (sender, args) =>
         {
