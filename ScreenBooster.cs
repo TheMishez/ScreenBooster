@@ -43,29 +43,29 @@ static class Program
 
 sealed partial class TuningWindow : Form
 {
-    static readonly Color Accent = Color.FromArgb(255, 204, 0);
-    static readonly Color Outline = Color.FromArgb(57, 57, 57);
-    readonly Color panel = Color.FromArgb(25, 25, 25);
-    readonly Color muted = Color.FromArgb(175, 175, 175);
-    readonly ComboBox display = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, AccessibleName = "Display" };
-    readonly TrackBar gamma = Slider("Gamma", 75, 160, 100);
-    readonly TrackBar brightness = Slider("Brightness", -12, 12, 0);
-    readonly TrackBar contrast = Slider("Contrast", 85, 115, 100);
-    readonly TrackBar warmth = Slider("Warmth", 0, 45, 0);
-    readonly TrackBar exposure = Slider("Exposure", -25, 25, 0);
-    readonly TrackBar shadows = Slider("Shadows", -25, 25, 0);
-    readonly TrackBar highlights = Slider("Highlights", -25, 25, 0);
-    readonly TrackBar red = Slider("Red gain", 85, 100, 100);
-    readonly TrackBar green = Slider("Green gain", 85, 100, 100);
-    readonly TrackBar blue = Slider("Blue gain", 85, 100, 100);
-    readonly TrackBar blackPoint = Slider("Black point", 0, 12, 0);
-    readonly TrackBar tint = Slider("Tint", -30, 30, 0);
-    readonly TrackBar dim = Slider("Screen dim", 0, 25, 0);
+    static readonly Color Accent = Ui.Accent;
+    readonly Color panel = Ui.Card;
+    readonly Color muted = Ui.Muted;
+    readonly SelectBox display = new SelectBox { AccessibleName = "Display" };
+    readonly SliderBar gamma = Slider("Gamma", 75, 160, 100);
+    readonly SliderBar brightness = Slider("Brightness", -12, 12, 0);
+    readonly SliderBar contrast = Slider("Contrast", 85, 115, 100);
+    readonly SliderBar warmth = Slider("Warmth", 0, 45, 0);
+    readonly SliderBar exposure = Slider("Exposure", -25, 25, 0);
+    readonly SliderBar shadows = Slider("Shadows", -25, 25, 0);
+    readonly SliderBar highlights = Slider("Highlights", -25, 25, 0);
+    readonly SliderBar red = Slider("Red gain", 85, 100, 100);
+    readonly SliderBar green = Slider("Green gain", 85, 100, 100);
+    readonly SliderBar blue = Slider("Blue gain", 85, 100, 100);
+    readonly SliderBar blackPoint = Slider("Black point", 0, 12, 0);
+    readonly SliderBar tint = Slider("Tint", -30, 30, 0);
+    readonly SliderBar dim = Slider("Screen dim", 0, 25, 0);
 
     Image brandImage;
+    StatusPill stateChip;
     readonly Label hint;
-    readonly Label status = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
-    readonly Button keep = new WorkspaceButton { Text = "Keep preview", AutoSize = true, Enabled = false };
+    readonly Label status = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+    readonly FlatButton keep = new FlatButton { Text = "Keep preview", Enabled = false };
     readonly Timer timer = new Timer { Interval = 200 };
     DateTime deadline;
     string activeDevice;
@@ -76,171 +76,35 @@ sealed partial class TuningWindow : Form
     {
         Text = "ScreenBooster";
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(1280, 752);
+        ClientSize = new Size(1200, 710);
         MinimumSize = new Size(1000, 745);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 10);
-        BackColor = Color.FromArgb(15, 15, 15);
-        ForeColor = Color.FromArgb(245, 245, 245);
+        Font = Ui.Body;
+        BackColor = Ui.Bg;
+        ForeColor = Ui.Text;
+        DoubleBuffered = true;
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(24, 18, 24, 18), ColumnCount = 1, RowCount = 5 };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 47));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-
-
-        layout.Padding = new Padding(24, 5, 24, 10);
-
-        var displayRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-        displayRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 86));
-        displayRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        displayRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        displayRow.Controls.Add(LabelFor("Display"), 0, 0);
-        display.FlatStyle = FlatStyle.Flat;
-        display.BackColor = panel;
-        display.ForeColor = ForeColor;
-        display.Margin = new Padding(3, 6, 0, 0);
-        displayRow.Controls.Add(display, 1, 0);
-        layout.Controls.Add(displayRow);
         foreach (var screen in Screen.AllScreens)
             display.Items.Add(new DisplayChoice(screen));
         if (display.Items.Count > 0) display.SelectedIndex = 0;
 
-        var presets = Row();
-        AddButton(presets, "Neutral", () => SetValues(100, 0, 100, 0));
-        AddButton(presets, "Shadow detail", () => SetValues(135, 0, 100, 0));
-        AddButton(presets, "Crisp", () => SetValues(110, 0, 110, 0));
-        AddButton(presets, "Late night", () => SetValues(100, -5, 100, 35));
-        AddButton(presets, "Save preset", SavePreset);
-        AddButton(presets, "Load preset", LoadPreset);
-
-
-        var workspace = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-
-
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 292));
-        workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        workspace.Controls.Add(BuildDisplayPreview(), 0, 0);
-        var inspector = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty, BackColor = panel, Padding = new Padding(9) };
-        inspector.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        inspector.RowStyles.Add(new RowStyle(SizeType.Absolute, 39));
-        inspector.RowStyles.Add(new RowStyle(SizeType.Absolute, 93));
-        inspector.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var tabs = Row();
-        var tone = Group("Tone", new Padding(0, 0, 0, 4), 7);
-        var color = Group("Color", new Padding(0, 0, 0, 4), 6);
-        AddSlider(tone, gamma, value => (value / 100d).ToString("0.00", CultureInfo.InvariantCulture));
-        AddSlider(tone, brightness, value => value.ToString("+0;-0;0"));
-        AddSlider(tone, contrast, value => value + "%");
-        AddSlider(tone, exposure, value => (value / 100d).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture));
-        AddSlider(tone, shadows, value => value.ToString("+0;-0;0"));
-        AddSlider(tone, highlights, value => value.ToString("+0;-0;0"));
-        AddSlider(tone, blackPoint, value => value + "%");
-        AddSlider(color, tint, value => value.ToString("+0;-0;0"));
-        AddSlider(color, dim, value => value + "%");
-        AddSlider(color, warmth, value => value + "%");
-        AddSlider(color, red, value => value + "%");
-        AddSlider(color, green, value => value + "%");
-        AddSlider(color, blue, value => value + "%");
-        var stack = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, AutoScroll = true };
-        var adjust = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
-            AutoScroll = true, Margin = Padding.Empty, Padding = new Padding(7, 0, 7, 0)
-        };
-        stack.Controls.Add(color);
-        stack.Controls.Add(tone);
-        stack.Controls.Add(adjust);
-        var toneRows = new[] { gamma.Parent, brightness.Parent, contrast.Parent, exposure.Parent, shadows.Parent, highlights.Parent, blackPoint.Parent };
-        var colorRows = new[] { tint.Parent, dim.Parent, warmth.Parent, red.Parent, green.Parent, blue.Parent };
-        var tabsByMode = new Button[3];
-        Action<int> selectMode = mode =>
-        {
-            adjust.SuspendLayout();
-            tone.SuspendLayout();
-            color.SuspendLayout();
-            if (mode == 0)
-            {
-                foreach (Control child in new System.Collections.ArrayList(adjust.Controls))
-                    if (child is Label) child.Dispose();
-                AddInspectorHeading(adjust, "Light");
-                foreach (int index in new[] { 0, 2, 6, 4 }) adjust.Controls.Add(toneRows[index]);
-                AddInspectorHeading(adjust, "Color");
-                foreach (int index in new[] { 2, 0, 1 }) adjust.Controls.Add(colorRows[index]);
-                SizeAdjustRows(adjust);
-            }
-            else
-            {
-                for (int i = 0; i < toneRows.Length; i++) tone.Controls.Add(toneRows[i], 0, i + 1);
-                for (int i = 0; i < colorRows.Length; i++) color.Controls.Add(colorRows[i], 0, i + 1);
-            }
-            adjust.Visible = mode == 0;
-            tone.Visible = mode == 1;
-            color.Visible = mode == 2;
-            for (int i = 0; i < tabsByMode.Length; i++)
-            {
-                tabsByMode[i].ForeColor = i == mode ? Accent : ForeColor;
-                tabsByMode[i].BackColor = i == mode ? Color.FromArgb(57, 47, 24) : panel;
-            }
-            color.ResumeLayout();
-            tone.ResumeLayout();
-            adjust.ResumeLayout();
-        };
-        tabsByMode[0] = AddButton(tabs, "Adjust", () => selectMode(0));
-        tabsByMode[1] = AddButton(tabs, "All light", () => selectMode(1));
-        tabsByMode[2] = AddButton(tabs, "All color", () => selectMode(2));
-        adjust.SizeChanged += (sender, args) => SizeAdjustRows(adjust);
-        selectMode(0);
-        inspector.Controls.Add(tabs, 0, 0);
-        inspector.Controls.Add(BuildToneGraph(), 0, 1);
-        inspector.Controls.Add(stack, 0, 2);
-        inspector.Paint += PaintPanelBorder;
-        workspace.Controls.Add(inspector, 1, 0);
-        layout.Controls.Add(workspace);
-        layout.Controls.Add(presets);
+        var editor = BuildEditorPage();
         foreach (var slider in PresetControls())
             slider.ValueChanged += (sender, args) => RefreshPreviewFrame();
 
-        var actions = Row();
-        var preview = AddButton(actions, "Try on display", Preview);
-        preview.BackColor = Accent;
-        preview.ForeColor = BackColor;
-        preview.FlatAppearance.BorderColor = Accent;
-        preview.FlatAppearance.MouseOverBackColor = Color.FromArgb(255, 221, 76);
-        StyleButton(keep);
-        keep.ForeColor = Accent;
+        status.ForeColor = Ui.Text;
+        status.Text = "Choose a preset or adjust the sliders, then preview.";
+        hint = LabelFor("A preview reverts after 12 seconds unless you keep it.");
+        hint.ForeColor = muted;
+        hint.Font = Ui.Small;
+        hint.AutoEllipsis = true;
+        BuildWorkspaceNavigation(editor);
+
         keep.Click += (sender, args) =>
         {
             EndCountdown();
             status.Text = "Tuning active. Close ScreenBooster or select Restore display to undo.";
         };
-        actions.Controls.Add(keep);
-        AddButton(actions, "Restore display", () => Restore(true));
-        AddButton(actions, "Export .cube", ExportLut);
-        layout.Controls.Add(actions);
-        status.ForeColor = muted;
-        status.Text = "Choose a preset or adjust the sliders, then preview.";
-
-        hint = LabelFor("A preview reverts after 12 seconds unless you keep it.");
-        hint.ForeColor = muted;
-        var feedback = new TableLayoutPanel
-        {
-            ColumnCount = 1, RowCount = 2, Dock = DockStyle.Fill, BackColor = panel,
-            Margin = Padding.Empty, Padding = new Padding(12, 3, 9, 3)
-        };
-        feedback.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        feedback.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        status.ForeColor = ForeColor;
-        feedback.Controls.Add(status);
-        feedback.Controls.Add(hint);
-        feedback.Paint += PaintPanelBorder;
-        layout.Controls.Add(feedback);
-        BuildWorkspaceNavigation(layout);
-
         display.SelectedIndexChanged += (sender, args) =>
         {
             if (display.SelectedItem is DisplayChoice &&
@@ -275,23 +139,185 @@ sealed partial class TuningWindow : Form
         {
             if (args.KeyCode == Keys.Escape) { Restore(true); args.Handled = true; }
         };
+        UpdateStateChip();
     }
+
+    // ---- Display editor page: preview + tone graph on the left, sliders on the right, actions below. ----
+
+    Control BuildEditorPage()
+    {
+        var page = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+        page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        page.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+
+        var workspace = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 300));
+        workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var left = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 0, 12, 0) };
+        left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        left.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
+        left.Controls.Add(BuildDisplayPreview(), 0, 0);
+        left.Controls.Add(BuildGraphCard(), 0, 1);
+        workspace.Controls.Add(left, 0, 0);
+        workspace.Controls.Add(BuildInspector(), 1, 0);
+
+        page.Controls.Add(workspace, 0, 0);
+        page.Controls.Add(BuildActionBar(), 0, 1);
+        return page;
+    }
+
+    Control BuildGraphCard()
+    {
+        var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(14, 10, 14, 12), Margin = Padding.Empty };
+        var layout = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var title = LabelFor("Tone response");
+        title.Font = Ui.Strong;
+        title.Margin = Padding.Empty;
+        layout.Controls.Add(title, 0, 0);
+        layout.Controls.Add(BuildToneGraph(), 0, 1);
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    Control BuildInspector()
+    {
+        var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(14, 12, 8, 12), Margin = Padding.Empty };
+        var layout = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var toneRows = new[]
+        {
+            SliderRow(gamma, value => (value / 100d).ToString("0.00", CultureInfo.InvariantCulture)),
+            SliderRow(brightness, value => value.ToString("+0;-0;0")),
+            SliderRow(contrast, value => value + "%"),
+            SliderRow(exposure, value => (value / 100d).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture)),
+            SliderRow(shadows, value => value.ToString("+0;-0;0")),
+            SliderRow(highlights, value => value.ToString("+0;-0;0")),
+            SliderRow(blackPoint, value => value + "%")
+        };
+        var colorRows = new[]
+        {
+            SliderRow(tint, value => value.ToString("+0;-0;0")),
+            SliderRow(dim, value => value + "%"),
+            SliderRow(warmth, value => value + "%"),
+            SliderRow(red, value => value + "%"),
+            SliderRow(green, value => value + "%"),
+            SliderRow(blue, value => value + "%")
+        };
+
+        var adjust = new BufferedFlow
+        {
+            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
+            AutoScroll = true, Margin = Padding.Empty, Padding = new Padding(0, 0, 6, 0)
+        };
+        Ui.DarkScroll(adjust);
+
+        var tabBack = new Card { Dock = DockStyle.Fill, Radius = 10, BackColor = Ui.Rail, Padding = new Padding(3), Margin = new Padding(0, 0, 6, 8) };
+        var tabs = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+        for (int i = 0; i < 3; i++) tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
+        tabs.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var tabsByMode = new FlatButton[3];
+        var captions = new[] { "Adjust", "All light", "All color" };
+
+        Action<int> selectMode = mode =>
+        {
+            adjust.SuspendLayout();
+            foreach (Control child in new System.Collections.ArrayList(adjust.Controls))
+            {
+                adjust.Controls.Remove(child);
+                if (child is Label) child.Dispose();
+            }
+            if (mode == 0)
+            {
+                AddInspectorHeading(adjust, "Light", true);
+                foreach (int index in new[] { 0, 2, 6, 4 }) adjust.Controls.Add(toneRows[index]);
+                AddInspectorHeading(adjust, "Color", false);
+                foreach (int index in new[] { 2, 0, 1 }) adjust.Controls.Add(colorRows[index]);
+            }
+            else if (mode == 1)
+            {
+                AddInspectorHeading(adjust, "Light", true);
+                foreach (Control row in toneRows) adjust.Controls.Add(row);
+            }
+            else
+            {
+                AddInspectorHeading(adjust, "Color", true);
+                foreach (Control row in colorRows) adjust.Controls.Add(row);
+            }
+            SizeAdjustRows(adjust);
+            for (int i = 0; i < tabsByMode.Length; i++) tabsByMode[i].Selected = i == mode;
+            adjust.ResumeLayout(true);
+            adjust.AutoScrollPosition = Point.Empty;
+        };
+        for (int i = 0; i < 3; i++)
+        {
+            int mode = i;
+            var tab = new FlatButton
+            {
+                Text = captions[i], Kind = ButtonKind.Tab, AutoSize = false, Dock = DockStyle.Fill,
+                Margin = Padding.Empty, MinimumSize = Size.Empty
+            };
+            tab.Click += (sender, args) => selectMode(mode);
+            tabsByMode[i] = tab;
+            tabs.Controls.Add(tab, i, 0);
+        }
+        tabBack.Controls.Add(tabs);
+        adjust.SizeChanged += (sender, args) => SizeAdjustRows(adjust);
+        selectMode(0);
+
+        layout.Controls.Add(tabBack, 0, 0);
+        layout.Controls.Add(adjust, 0, 1);
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    Control BuildActionBar()
+    {
+        var bar = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = new Padding(0, 12, 0, 0) };
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var primary = Row();
+        AddButton(primary, "Try on display", Preview, ButtonKind.Primary);
+        keep.Margin = new Padding(0, 0, 8, 0);
+        primary.Controls.Add(keep);
+        AddButton(primary, "Restore display", () => Restore(true));
+
+        var secondary = new BufferedFlow { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
+        foreach (var ghost in new[]
+        {
+            AddButton(secondary, "Save preset", SavePreset, ButtonKind.Ghost),
+            AddButton(secondary, "Load preset", LoadPreset, ButtonKind.Ghost),
+            AddButton(secondary, "Export .cube", ExportLut, ButtonKind.Ghost)
+        })
+        {
+            ghost.Padding = new Padding(10, 0, 10, 0);
+            ghost.Margin = new Padding(0, 0, 2, 0);
+        }
+
+        bar.Controls.Add(primary, 0, 0);
+        bar.Controls.Add(secondary, 1, 0);
+        return bar;
+    }
+
+    // ---- Small layout helpers ----
 
     Control BuildHeader()
     {
-        var header = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty,
-            Padding = new Padding(8, 3, 6, 10)
-        };
+        var header = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty, Padding = new Padding(4, 0, 0, 0) };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        header.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        header.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
         header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var title = LabelFor("ScreenBooster");
-        title.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
-        title.Margin = Padding.Empty;
-        header.Controls.Add(title, 0, 1);
-
         using (var stream = typeof(TuningWindow).Assembly.GetManifestResourceStream("ScreenBooster.EZGG.png"))
         {
             if (stream == null) throw new InvalidOperationException("EZGG logo resource is missing.");
@@ -301,15 +327,13 @@ sealed partial class TuningWindow : Form
         var logo = new PictureBox
         {
             Image = brandImage, Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom,
-            AccessibleName = "EZGG", Margin = new Padding(0, 4, 34, 4)
+            AccessibleName = "EZGG", Margin = new Padding(0, 0, 40, 6)
         };
         header.Controls.Add(logo, 0, 0);
-
-        header.Paint += (sender, args) =>
-        {
-            using (var line = new Pen(Outline))
-                args.Graphics.DrawLine(line, 0, header.Height - 1, header.Width, header.Height - 1);
-        };
+        var title = LabelFor("ScreenBooster");
+        title.Font = Ui.Heading;
+        title.Margin = Padding.Empty;
+        header.Controls.Add(title, 0, 1);
         return header;
     }
 
@@ -324,13 +348,6 @@ sealed partial class TuningWindow : Form
         }
     }
 
-    static void PaintPanelBorder(object sender, PaintEventArgs args)
-    {
-        var surface = (Control)sender;
-        using (var border = new Pen(Outline))
-            args.Graphics.DrawRectangle(border, 0, 0, surface.Width - 1, surface.Height - 1);
-    }
-
     static Label LabelFor(string caption)
     {
         return new Label { Text = caption, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
@@ -338,62 +355,41 @@ sealed partial class TuningWindow : Form
 
     static FlowLayoutPanel Row()
     {
-        return new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
+        return new BufferedFlow { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
     }
 
-    static TrackBar Slider(string name, int min, int max, int value)
+    static SliderBar Slider(string name, int min, int max, int value)
     {
-        return new AccentTrackBar { AccessibleName = name, AutoSize = false, Margin = new Padding(3, 4, 3, 3), Dock = DockStyle.Fill, Minimum = min, Maximum = max, Value = value, TickStyle = TickStyle.None };
+        return new SliderBar(min, max, value) { AccessibleName = name, Dock = DockStyle.Fill, Margin = Padding.Empty };
     }
 
-    TableLayoutPanel Group(string title, Padding margin, int sliderCount)
+    void AddInspectorHeading(FlowLayoutPanel group, string text, bool first)
     {
-        var group = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = sliderCount + 2,
-            BackColor = panel, Padding = new Padding(12, 7, 12, 7), Margin = margin
-        };
-        group.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        group.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
-        for (int i = 0; i < sliderCount; i++)
-            group.RowStyles.Add(new RowStyle(SizeType.Absolute, 39));
-        group.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var heading = LabelFor(title);
-        heading.Font = new Font(Font, FontStyle.Bold);
-        heading.ForeColor = Accent;
-        group.Controls.Add(heading);
-
-        return group;
-    }
-
-    void AddInspectorHeading(FlowLayoutPanel group, string text)
-    {
-        var label = LabelFor(text);
+        var label = LabelFor(text.ToUpperInvariant());
         label.Dock = DockStyle.None;
-        label.Height = 22;
-        label.Margin = Padding.Empty;
-        label.ForeColor = Accent;
-        label.Font = new Font(Font, FontStyle.Bold);
-        label.Disposed += (sender, args) => label.Font.Dispose();
+        label.Height = 24;
+        label.Margin = new Padding(0, first ? 2 : 10, 0, 0);
+        label.ForeColor = muted;
+        label.Font = Ui.Section;
         group.Controls.Add(label);
     }
 
     static void SizeAdjustRows(FlowLayoutPanel adjust)
     {
-        int width = Math.Max(30, adjust.ClientSize.Width - adjust.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth);
+        int width = Math.Max(30, adjust.ClientSize.Width - adjust.Padding.Horizontal);
         foreach (Control row in adjust.Controls)
         {
             row.Width = width;
-            if (!(row is Label)) row.Height = 35;
+            if (!(row is Label)) row.Height = 42;
         }
     }
 
-    void AddSlider(TableLayoutPanel parent, TrackBar slider, Func<int, string> format)
+    Control SliderRow(SliderBar slider, Func<int, string> format)
     {
-        var row = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty };
+        var row = new BufferedTable { ColumnCount = 2, RowCount = 2, Margin = Padding.Empty, Size = new Size(200, 42) };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 52));
-        row.RowStyles.Add(new RowStyle(SizeType.Absolute, 21));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64));
+        row.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
         row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var label = LabelFor(slider.AccessibleName);
         label.Margin = Padding.Empty;
@@ -401,78 +397,30 @@ sealed partial class TuningWindow : Form
         var value = LabelFor(format(slider.Value));
         value.TextAlign = ContentAlignment.MiddleRight;
         value.ForeColor = Accent;
+        value.Font = Ui.Strong;
         value.Margin = Padding.Empty;
         row.Controls.Add(value, 1, 0);
-        slider.Margin = new Padding(0, 0, 0, 2);
         row.Controls.Add(slider, 0, 1);
         row.SetColumnSpan(slider, 2);
         slider.ValueChanged += (sender, args) => value.Text = format(slider.Value);
-        parent.Controls.Add(row);
+        return row;
     }
 
-    sealed class WorkspaceButton : Button
+    FlatButton AddButton(FlowLayoutPanel row, string caption, Action action, ButtonKind kind = ButtonKind.Secondary)
     {
-        bool hovered;
-
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            base.OnMouseEnter(e);
-            hovered = true;
-            Invalidate();
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            base.OnMouseLeave(e);
-            hovered = false;
-            Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            if (Width < 3 || Height < 3) return;
-            e.Graphics.Clear(Parent == null ? BackColor : Parent.BackColor);
-            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            int diameter = Math.Min(14, Math.Min(Width - 2, Height - 2));
-            using (var path = new System.Drawing.Drawing2D.GraphicsPath())
-            {
-                path.AddArc(0, 0, diameter, diameter, 180, 90);
-                path.AddArc(Width - 1 - diameter, 0, diameter, diameter, 270, 90);
-                path.AddArc(Width - 1 - diameter, Height - 1 - diameter, diameter, diameter, 0, 90);
-                path.AddArc(0, Height - 1 - diameter, diameter, diameter, 90, 90);
-                path.CloseFigure();
-                var fillColor = Enabled && hovered ? FlatAppearance.MouseOverBackColor : BackColor;
-                if (fillColor.IsEmpty) fillColor = BackColor;
-                using (var fill = new SolidBrush(fillColor))
-                    e.Graphics.FillPath(fill, path);
-                using (var outline = new Pen(Focused ? Accent : FlatAppearance.BorderColor))
-                    e.Graphics.DrawPath(outline, path);
-            }
-            var alignment = TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter;
-            var area = Rectangle.FromLTRB(Padding.Left, 0, Width - Padding.Right, Height);
-            TextRenderer.DrawText(e.Graphics, Text, Font, area, Enabled ? ForeColor : Color.FromArgb(145, 145, 145),
-                alignment | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-        }
-    }
-
-    void StyleButton(Button button)
-    {
-        button.FlatStyle = FlatStyle.Flat;
-        button.FlatAppearance.BorderColor = Outline;
-        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(48, 48, 48);
-        button.BackColor = panel;
-        button.ForeColor = ForeColor;
-        button.Padding = new Padding(7, 1, 7, 1);
-        button.MinimumSize = new Size(0, 33);
-    }
-
-    Button AddButton(FlowLayoutPanel row, string caption, Action action)
-    {
-        var button = new WorkspaceButton { Text = caption, AutoSize = true };
-        StyleButton(button);
+        var button = new FlatButton { Text = caption, Kind = kind };
         button.Click += (sender, args) => action();
         row.Controls.Add(button);
         return button;
+    }
+
+    void UpdateStateChip()
+    {
+        if (stateChip == null) return;
+        if (activeProfile != null) stateChip.Set(true, Path.GetFileNameWithoutExtension(activeProfile));
+        else if (tuningDisabled) stateChip.Set(false, "Tuning suspended");
+        else if (original != null) stateChip.Set(true, "Tuning active");
+        else stateChip.Set(false, "Original display");
     }
 
     void SetValues(int g, int b, int c, int w)
@@ -485,7 +433,7 @@ sealed partial class TuningWindow : Form
         red.Value = green.Value = blue.Value = 100;
     }
 
-    TrackBar[] PresetControls()
+    SliderBar[] PresetControls()
     {
         return new[] { gamma, brightness, contrast, warmth, exposure, shadows, highlights, red, green, blue, blackPoint, tint, dim };
     }
@@ -621,6 +569,7 @@ sealed partial class TuningWindow : Form
         original = null;
         activeDevice = null;
         status.Text = report ? "Original display settings restored." : "Choose a preset or adjust the sliders, then preview.";
+        UpdateTray();
         return true;
     }
 
@@ -720,12 +669,29 @@ sealed partial class TuningWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        int dark = 1;
-        if (Native.DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int)) != 0)
-            Native.DwmSetWindowAttribute(Handle, 19, ref dark, sizeof(int));
+        ApplyDarkFrame();
         if (Array.IndexOf(Environment.GetCommandLineArgs(), "--self-test") < 0)
             StartHotkeys();
     }
+
+    // Dark title bar everywhere; on Windows 11 the caption and border also take the app colors.
+    void ApplyDarkFrame()
+    {
+        try
+        {
+            int dark = 1;
+            if (Native.DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int)) != 0)
+                Native.DwmSetWindowAttribute(Handle, 19, ref dark, sizeof(int));
+            int caption = ColorRef(Ui.Bg), border = ColorRef(Ui.Line), text = ColorRef(Ui.Text);
+            Native.DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));
+            Native.DwmSetWindowAttribute(Handle, 34, ref border, sizeof(int));
+            Native.DwmSetWindowAttribute(Handle, 36, ref text, sizeof(int));
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+    }
+
+    static int ColorRef(Color color) { return color.R | (color.G << 8) | (color.B << 16); }
 
     protected override void OnHandleDestroyed(EventArgs e)
     {
@@ -747,63 +713,6 @@ sealed partial class TuningWindow : Form
         base.WndProc(ref message);
     }
 
-    sealed class AccentTrackBar : TrackBar
-    {
-        public AccentTrackBar()
-        {
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        }
-
-        protected override void OnValueChanged(EventArgs e)
-        {
-            base.OnValueChanged(e);
-            Invalidate();
-        }
-
-        protected override void OnGotFocus(EventArgs e)
-        {
-            base.OnGotFocus(e);
-            Invalidate();
-        }
-
-        protected override void OnLostFocus(EventArgs e)
-        {
-            base.OnLostFocus(e);
-            Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            e.Graphics.Clear(BackColor);
-            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            Native.Rect thumb;
-            Native.Rect channel;
-            Native.SendMessage(Handle, 0x419, IntPtr.Zero, out thumb);   // TBM_GETTHUMBRECT
-            Native.SendMessage(Handle, 0x41A, IntPtr.Zero, out channel); // TBM_GETCHANNELRECT
-            float scale = e.Graphics.DpiX / 96f;
-            float radius = Math.Max(4.5f, 5f * scale);
-            int center = (thumb.Left + thumb.Right) / 2;
-            int middle = Height / 2;
-            int left = Math.Min(center, channel.Left);
-            int right = Math.Max(center, channel.Right);
-            using (var track = new Pen(Color.FromArgb(64, 64, 69), Math.Max(2f, 2f * scale)))
-            using (var fill = new Pen(Accent, track.Width))
-            using (var shadow = new SolidBrush(Color.FromArgb(120, 0, 0, 0)))
-            using (var knob = new SolidBrush(Color.FromArgb(246, 246, 244)))
-            {
-                track.StartCap = track.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                fill.StartCap = fill.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                e.Graphics.DrawLine(track, left, middle, right, middle);
-                if (center > left) e.Graphics.DrawLine(fill, left, middle, center, middle);
-                e.Graphics.FillEllipse(shadow, center - radius - 1, middle - radius, radius * 2 + 2, radius * 2 + 2);
-                e.Graphics.FillEllipse(knob, center - radius, middle - radius, radius * 2, radius * 2);
-            }
-            if (Focused)
-                ControlPaint.DrawFocusRectangle(e.Graphics, new Rectangle(1, 1, Width - 2, Height - 2), Accent, BackColor);
-        }
-    }
-
     sealed class DisplayChoice
     {
         public readonly Screen Screen;
@@ -817,10 +726,6 @@ sealed partial class TuningWindow : Form
 
     static class Native
     {
-        [StructLayout(LayoutKind.Sequential)]
-        internal struct Rect { internal int Left, Top, Right, Bottom; }
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        internal static extern IntPtr SendMessage(IntPtr window, int message, IntPtr param, out Rect rect);
         [DllImport("dwmapi.dll")]
         internal static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
         [DllImport("user32.dll")]
@@ -837,27 +742,3 @@ sealed partial class TuningWindow : Form
         internal static extern bool SetDeviceGammaRamp(IntPtr dc, [In] ushort[] values);
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

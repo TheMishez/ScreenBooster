@@ -110,51 +110,95 @@ sealed partial class TuningWindow
         UpdateTray();
     }
 
-    void EditHotkeys()
+    static readonly string[] ShortcutNotes =
     {
-        using (var dialog = new Form
+        "Resets the display to its original settings and pauses game profiles.",
+        "Suspends display changes, then brings them back when you press it again.",
+        "Turns automatic game switching off or on."
+    };
+    Control hotkeysPage;
+    readonly SelectBox[] hotkeyModifiers = new SelectBox[3];
+    readonly SelectBox[] hotkeyKeys = new SelectBox[3];
+    Label hotkeyResult;
+
+    Control BuildHotkeysPage()
+    {
+        var page = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Margin = Padding.Empty };
+        page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        for (int i = 0; i < 3; i++) page.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
+        page.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+        page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        for (int i = 0; i < 3; i++)
         {
-            Text = "ScreenBooster • Hotkeys", StartPosition = FormStartPosition.CenterParent,
-            ClientSize = new Size(530, 236), FormBorderStyle = FormBorderStyle.FixedDialog,
-            MinimizeBox = false, MaximizeBox = false, BackColor = BackColor, ForeColor = ForeColor, Font = Font
-        })
-        {
-            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4, Padding = new Padding(14) };
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 53));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 47));
-            var selectors = new ComboBox[hotkeys.Length];
-            for (int i = 0; i < selectors.Length; i++)
-            {
-                grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
-                var selector = new ComboBox
-                {
-                    Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat, BackColor = panel,
-                    ForeColor = ForeColor, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = ShortcutActions[i]
-                };
-                for (int value = 0; value <= 48; value++) selector.Items.Add(ShortcutLabel(value));
-                selector.SelectedIndex = hotkeys[i];
-                selectors[i] = selector;
-                grid.Controls.Add(LabelFor(ShortcutActions[i]), 0, i);
-                grid.Controls.Add(selector, 1, i);
-            }
-            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            var buttons = Row();
-            AddButton(buttons, "Save", () =>
-            {
-                var proposed = Array.ConvertAll(selectors, selector => selector.SelectedIndex);
-                string conflict = SaveHotkeys(proposed);
-                if (conflict != null)
-                    MessageBox.Show(dialog, conflict, "ScreenBooster", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                else dialog.Close();
-            });
-            var cancel = AddButton(buttons, "Cancel", dialog.Close);
-            cancel.DialogResult = DialogResult.Cancel;
-            dialog.CancelButton = cancel;
-            grid.Controls.Add(buttons, 0, 3);
-            grid.SetColumnSpan(buttons, 2);
-            dialog.Controls.Add(grid);
-            dialog.ShowDialog(this);
+            var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(20, 12, 20, 12), Margin = new Padding(0, 0, 0, 10) };
+            var row = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
+            row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+            var text = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty, Padding = new Padding(0, 4, 0, 0) };
+            text.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            text.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+            text.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+            var name = LabelFor(ShortcutActions[i]);
+            name.Font = Ui.Strong;
+            name.Margin = Padding.Empty;
+            text.Controls.Add(name, 0, 0);
+            text.Controls.Add(CardNote(ShortcutNotes[i]), 0, 1);
+
+            var modifier = new SelectBox { Dock = DockStyle.Fill, Margin = new Padding(0, 10, 8, 10), AccessibleName = ShortcutActions[i] + " modifier" };
+            foreach (string label in ModifierLabels) modifier.Items.Add(label);
+            var key = new SelectBox { Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 10), AccessibleName = ShortcutActions[i] + " key" };
+            key.Items.Add("Disabled");
+            for (int f = 1; f <= 12; f++) key.Items.Add("F" + f);
+            hotkeyModifiers[i] = modifier;
+            hotkeyKeys[i] = key;
+
+            row.Controls.Add(text, 0, 0);
+            row.Controls.Add(modifier, 1, 0);
+            row.Controls.Add(key, 2, 0);
+            card.Controls.Add(row);
+            page.Controls.Add(card, 0, i);
         }
+
+        var footer = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = new Padding(0, 8, 0, 0) };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var save = new FlatButton { Text = "Save shortcuts", Kind = ButtonKind.Primary };
+        hotkeyResult = LabelFor("");
+        hotkeyResult.AutoEllipsis = true;
+        hotkeyResult.Margin = new Padding(8, 0, 0, 0);
+        save.Click += (sender, args) =>
+        {
+            var proposed = new int[hotkeys.Length];
+            for (int i = 0; i < proposed.Length; i++)
+            {
+                int key = hotkeyKeys[i].SelectedIndex;
+                proposed[i] = key <= 0 ? 0 : 1 + hotkeyModifiers[i].SelectedIndex * 12 + (key - 1);
+            }
+            string conflict = SaveHotkeys(proposed);
+            hotkeyResult.ForeColor = conflict == null ? Ui.Good : Ui.Danger;
+            hotkeyResult.Text = conflict ?? "Shortcuts saved.";
+        };
+        footer.Controls.Add(save, 0, 0);
+        footer.Controls.Add(hotkeyResult, 1, 0);
+        page.Controls.Add(footer, 0, 3);
+        return page;
+    }
+
+    // Shows the saved shortcuts. Called each time the page opens so it never drifts from what is registered.
+    void LoadHotkeySelectors()
+    {
+        for (int i = 0; i < hotkeys.Length; i++)
+        {
+            int value = hotkeys[i];
+            hotkeyModifiers[i].SelectedIndex = value == 0 ? 0 : (value - 1) / 12;
+            hotkeyKeys[i].SelectedIndex = value == 0 ? 0 : 1 + (value - 1) % 12;
+        }
+        hotkeyResult.Text = "";
     }
 
     string SaveHotkeys(int[] proposed)

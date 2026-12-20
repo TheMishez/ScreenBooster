@@ -11,17 +11,17 @@ sealed partial class TuningWindow
 
     Control BuildToneGraph()
     {
-        toneGraph = new Panel
+        toneGraph = new BufferedPanel
         {
-            Dock = DockStyle.Fill, Margin = new Padding(2, 0, 2, 5),
-            BackColor = Color.FromArgb(15, 15, 17), AccessibleName = "RGB tone response graph"
+            Dock = DockStyle.Fill, Margin = Padding.Empty,
+            BackColor = Ui.Card, AccessibleName = "RGB tone response graph"
         };
         toneGraph.Paint += (sender, args) =>
         {
-            var area = new Rectangle(10, 10, toneGraph.Width - 20, toneGraph.Height - 20);
+            var area = new Rectangle(0, 2, toneGraph.Width - 1, toneGraph.Height - 6);
             if (area.Width < 2 || area.Height < 2) return;
             args.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var grid = new Pen(Outline))
+            using (var grid = new Pen(Color.FromArgb(46, 51, 62)))
             {
                 args.Graphics.DrawRectangle(grid, area);
                 for (int i = 1; i < 4; i++)
@@ -46,9 +46,14 @@ sealed partial class TuningWindow
                     points[i] = new PointF(area.Left + area.Width * index / 255f,
                         area.Bottom - area.Height * ramp[channel * 256 + index] / 65535f);
                 }
-                using (var line = new Pen(colors[channel], 1.35f))
+                using (var line = new Pen(colors[channel], 1.8f))
                     args.Graphics.DrawLines(line, points);
             }
+            string[] names = { "R", "G", "B" };
+            for (int channel = 0; channel < 3; channel++)
+                TextRenderer.DrawText(args.Graphics, names[channel], Ui.Section,
+                    new Point(area.Right - 66 + channel * 22, area.Top + 6), colors[channel],
+                    TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         };
         return toneGraph;
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -25,38 +26,39 @@ sealed partial class TuningWindow
 
     Control BuildDisplayPreview()
     {
-        var card = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = panel,
-            Padding = new Padding(10, 5, 10, 5), Margin = new Padding(0, 0, 12, 4)
-        };
-        card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
-        card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
+        var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(14, 8, 14, 10), Margin = new Padding(0, 0, 0, 12) };
+        var layout = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         var bar = Row();
         var title = LabelFor("Comparison");
         title.Dock = DockStyle.None;
-        title.Size = new Size(92, 34);
-        title.Font = new Font(Font, FontStyle.Bold);
+        title.Size = new Size(98, 36);
+        title.Margin = new Padding(0, 0, 8, 0);
+        title.Font = Ui.Heading;
         bar.Controls.Add(title);
-        liveSwitch = new WorkspaceSwitch("Live", 78);
+        liveSwitch = new WorkspaceSwitch("Live", 68);
         liveSwitch.CheckedChanged += (sender, args) =>
         {
             if (liveSwitch.Checked) StartLivePreview();
             else StopLivePreview();
         };
         bar.Controls.Add(liveSwitch);
-        AddButton(bar, "Test image", () => { StopLivePreview(); LoadTestImage(); });
-        showOriginal = new WorkspaceSwitch("Compare", 112) { Enabled = false, Checked = true };
+        AddButton(bar, "Test image", () => { StopLivePreview(); LoadTestImage(); }).Margin = new Padding(0, 0, 6, 0);
+        showOriginal = new WorkspaceSwitch("Compare", 104) { Enabled = false, Checked = true };
         showOriginal.CheckedChanged += (sender, args) => RefreshPreviewFrame();
         bar.Controls.Add(showOriginal);
         captureStatus.ForeColor = muted;
+        captureStatus.Font = Ui.Small;
         captureStatus.AutoEllipsis = true;
-        card.Controls.Add(bar);
-        card.Controls.Add(previewImage);
-        card.Controls.Add(captureStatus);
-        card.Paint += PaintPanelBorder;
+        captureStatus.Margin = Padding.Empty;
+        previewImage.Margin = new Padding(0, 2, 0, 6);
+        layout.Controls.Add(bar);
+        layout.Controls.Add(previewImage);
+        layout.Controls.Add(captureStatus);
+        card.Controls.Add(layout);
 
         previewImage.Paint += PaintComparison;
         previewImage.MouseDown += (sender, args) =>
@@ -273,12 +275,27 @@ sealed partial class TuningWindow
             args.Graphics.DrawImage(captured, area);
             args.Graphics.Restore(previous);
         }
+        args.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using (var divider = new Pen(Color.FromArgb(225, Color.White), 1))
             args.Graphics.DrawLine(divider, split, area.Top, split, area.Bottom);
+        using (var ring = new SolidBrush(Color.FromArgb(200, 11, 12, 15)))
+            args.Graphics.FillEllipse(ring, split - 11, area.Top + area.Height / 2 - 11, 22, 22);
         using (var handle = new SolidBrush(Accent))
             args.Graphics.FillEllipse(handle, split - 8, area.Top + area.Height / 2 - 8, 16, 16);
-        TextRenderer.DrawText(args.Graphics, "Original", Font, new Point(area.Left + 8, area.Top + 8), Color.White, panel);
-        TextRenderer.DrawText(args.Graphics, "Adjusted", Font, new Point(Math.Max(area.Left, area.Right - 72), area.Top + 8), Color.White, panel);
+        DrawBadge(args.Graphics, "Original", area.Left + 10, area.Top + 10, false);
+        DrawBadge(args.Graphics, "Adjusted", area.Right - 10, area.Top + 10, true);
+    }
+
+    // Small translucent label so the Original/Adjusted captions stay readable on any image.
+    static void DrawBadge(Graphics graphics, string text, int x, int y, bool alignRight)
+    {
+        var size = TextRenderer.MeasureText(graphics, text, Ui.Small, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        var box = new RectangleF(alignRight ? x - size.Width - 20 : x, y, size.Width + 20, size.Height + 10);
+        using (var path = Ui.Round(box, 8))
+        using (var fill = new SolidBrush(Color.FromArgb(170, 11, 12, 15)))
+            graphics.FillPath(fill, path);
+        TextRenderer.DrawText(graphics, text, Ui.Small, new Point((int)box.Left + 10, (int)box.Top + 5), Color.White,
+            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
     }
 
     static void ApplyPreviewRamp(byte[] pixels, ushort[] ramp)

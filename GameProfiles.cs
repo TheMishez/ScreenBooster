@@ -25,7 +25,7 @@ sealed partial class TuningWindow
 
     void StartProfiles()
     {
-        trayMenu = new ContextMenuStrip { BackColor = panel, ForeColor = ForeColor, ShowImageMargin = false };
+        trayMenu = new ContextMenuStrip { BackColor = panel, ForeColor = ForeColor, ShowImageMargin = false, Renderer = new DarkRenderer() };
         trayState = new ToolStripMenuItem { Enabled = false };
         trayMenu.Items.Add(trayState);
         trayMenu.Items.Add("Open ScreenBooster", null, (sender, args) => ShowWindow());
@@ -83,6 +83,7 @@ sealed partial class TuningWindow
 
     void UpdateTray()
     {
+        UpdateStateChip();
         if (tray == null) return;
         string state;
         var choice = display.SelectedItem as DisplayChoice;
@@ -221,58 +222,116 @@ sealed partial class TuningWindow
         return values;
     }
 
-    void EditProfiles()
+    Control profilesPage;
+    ListBox profileList;
+    Label profilesEmpty;
+
+    Control BuildProfilesPage()
     {
-        using (var editor = new Form
+        var page = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+        page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        page.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+
+        var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(20, 16, 14, 16), Margin = Padding.Empty };
+        var inner = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+        inner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        inner.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        inner.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        inner.Controls.Add(CardNote("Set your sliders or load a preset, then assign the game's .exe."), 0, 0);
+
+        var host = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        profileList = new ListBox
         {
-            Text = "ScreenBooster • Game profiles", StartPosition = FormStartPosition.CenterParent,
-            ClientSize = new Size(620, 300), MinimumSize = new Size(580, 280),
-            BackColor = BackColor, ForeColor = ForeColor, Font = Font, ShowInTaskbar = false
-        })
+            Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = Ui.Card, ForeColor = Ui.Text,
+            DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 50, IntegralHeight = false,
+            AccessibleName = "Game executables"
+        };
+        profileList.DrawItem += DrawProfileItem;
+        Ui.DarkScroll(profileList);
+        profilesEmpty = LabelFor("No game profiles yet");
+        profilesEmpty.TextAlign = ContentAlignment.MiddleCenter;
+        profilesEmpty.ForeColor = Ui.Muted;
+        host.Controls.Add(profileList);
+        host.Controls.Add(profilesEmpty);
+        inner.Controls.Add(host, 0, 1);
+        card.Controls.Add(inner);
+
+        var buttons = Row();
+        buttons.Margin = new Padding(0, 12, 0, 0);
+        AddButton(buttons, "Assign current settings", AssignProfile, ButtonKind.Primary);
+        AddButton(buttons, "Load into sliders", () =>
         {
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(16) };
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 45));
-            var list = new ListBox { Dock = DockStyle.Fill, BackColor = panel, ForeColor = ForeColor, HorizontalScrollbar = true, AccessibleName = "Game executables" };
-            foreach (string path in profiles.Keys) list.Items.Add(path);
-            var buttons = Row();
-            AddButton(buttons, "Assign current settings", () =>
-            {
-                using (var picker = new OpenFileDialog { Filter = "Game executable (*.exe)|*.exe", CheckFileExists = true })
-                {
-                    if (picker.ShowDialog(editor) != DialogResult.OK) return;
-                    string path = picker.FileName;
-                    var sliders = PresetControls();
-                    var values = Array.ConvertAll(sliders, slider => slider.Value);
-                    if (!SaveGameProfile(editor, path, values)) return;
-                    if (!profiles.ContainsKey(path)) list.Items.Add(path);
-                    profiles[path] = values;
-                    list.SelectedItem = path;
-                }
-            });
-            AddButton(buttons, "Load into sliders", () =>
-            {
-                string path = list.SelectedItem as string;
-                if (path == null) return;
-                var sliders = PresetControls();
-                for (int i = 0; i < sliders.Length; i++) sliders[i].Value = profiles[path][i];
-                editor.Close();
-            });
-            AddButton(buttons, "Remove", () =>
-            {
-                string path = list.SelectedItem as string;
-                if (path == null || !SaveGameProfile(editor, path, null)) return;
-                profiles.Remove(path);
-                list.Items.Remove(path);
-            });
-            layout.Controls.Add(LabelFor("Set your sliders or load a preset, then assign the game's .exe."));
-            layout.Controls.Add(list);
-            layout.Controls.Add(buttons);
-            editor.Controls.Add(layout);
-            editor.ShowDialog(this);
+            string path = profileList.SelectedItem as string;
+            if (path == null) return;
+            var sliders = PresetControls();
+            for (int i = 0; i < sliders.Length; i++) sliders[i].Value = profiles[path][i];
+            status.Text = Path.GetFileNameWithoutExtension(path) + " settings loaded into the editor.";
+            OpenWorkspacePage(manualPage, manualNav);
+        });
+        AddButton(buttons, "Remove", () =>
+        {
+            string path = profileList.SelectedItem as string;
+            if (path == null || !SaveGameProfile(this, path, null)) return;
+            profiles.Remove(path);
+            RefreshProfilesList();
+            UpdateTray();
+        }, ButtonKind.Ghost);
+
+        page.Controls.Add(card, 0, 0);
+        page.Controls.Add(buttons, 0, 1);
+        return page;
+    }
+
+    void RefreshProfilesList()
+    {
+        if (profileList == null) return;
+        string selected = profileList.SelectedItem as string;
+        profileList.BeginUpdate();
+        profileList.Items.Clear();
+        foreach (string path in profiles.Keys) profileList.Items.Add(path);
+        if (selected != null && profiles.ContainsKey(selected)) profileList.SelectedItem = selected;
+        profileList.EndUpdate();
+        profilesEmpty.Visible = profileList.Items.Count == 0;
+        if (profilesEmpty.Visible) profilesEmpty.BringToFront();
+    }
+
+    void AssignProfile()
+    {
+        using (var picker = new OpenFileDialog { Filter = "Game executable (*.exe)|*.exe", CheckFileExists = true })
+        {
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            string path = picker.FileName;
+            var values = Array.ConvertAll(PresetControls(), slider => slider.Value);
+            if (!SaveGameProfile(this, path, values)) return;
+            profiles[path] = values;
+            RefreshProfilesList();
+            profileList.SelectedItem = path;
+            status.Text = "Saved settings for " + Path.GetFileNameWithoutExtension(path) + ".";
             UpdateTray();
         }
+    }
+
+    void DrawProfileItem(object sender, DrawItemEventArgs e)
+    {
+        if (e.Index < 0) return;
+        string path = (string)profileList.Items[e.Index];
+        bool selected = (e.State & DrawItemState.Selected) != 0;
+        var g = e.Graphics;
+        using (var back = new SolidBrush(Ui.Card)) g.FillRectangle(back, e.Bounds);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var row = new RectangleF(e.Bounds.X + 1, e.Bounds.Y + 3, e.Bounds.Width - 4, e.Bounds.Height - 6);
+        using (var shape = Ui.Round(row, 10))
+        {
+            using (var fill = new SolidBrush(selected ? Ui.Raised : Ui.Field)) g.FillPath(fill, shape);
+            using (var edge = new Pen(selected ? Ui.Accent : Ui.Line)) g.DrawPath(edge, shape);
+        }
+        int left = (int)row.Left + 16, width = (int)row.Width - 32;
+        TextRenderer.DrawText(g, Path.GetFileNameWithoutExtension(path), Ui.Strong,
+            new Rectangle(left, (int)row.Top + 5, width, 20), Ui.Text,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g, path, Ui.Small, new Rectangle(left, (int)row.Top + 24, width, 16), Ui.Muted,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix);
     }
 
     static bool SaveGameProfile(Form owner, string executable, int[] values)
