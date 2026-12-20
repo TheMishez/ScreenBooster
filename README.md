@@ -11,6 +11,8 @@ On Windows with .NET Framework 4.x (already part of Windows 10/11), run this in 
     cd C:\Users\igoha\Documents\GitHub\ScreenBooster
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /langversion:5 /target:winexe /r:System.Security.dll /win32icon:EZGG.ico /resource:EZGG.png,ScreenBooster.EZGG.png /resource:EZGG.ico,ScreenBooster.EZGG.ico /out:ScreenBooster.exe *.cs
 
+Or just double-click `build.bat` (same command, includes the icon).
+
 Closing the window with X hides it to the tray; right-click the tray icon to quit.
 
 `ScreenBooster.exe --self-test` checks that the UI starts and the ramp, curve, color-matrix and share-code math behave. It doesn't touch your display.

@@ -207,7 +207,7 @@ sealed partial class TuningWindow
             // Two alternating files, so OBS sees a new path every time and reloads the LUT.
             obsFlip = !obsFlip;
             string path = Path.Combine(folder, obsFlip ? "mirror_a.cube" : "mirror_b.cube");
-            File.WriteAllText(path, CubeText(values, 25), new UTF8Encoding(false));
+            File.WriteAllText(path, CubeText(WithoutColorFx(values), 25), new UTF8Encoding(false));
             string settings = "{\"image_path\":" + MiniJson.Quote(path) + ",\"clut_amount\":1.0}";
             var set = await obs.RequestAsync("SetSourceFilterSettings", FilterData(source, ",\"filterSettings\":" + settings + ",\"overlay\":true"));
             if (!set.Ok)
@@ -553,10 +553,11 @@ sealed partial class TuningWindow
 
     Control BuildAboutPage()
     {
-        var page = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty };
+        var page = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = Padding.Empty };
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         page.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
         page.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+        page.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
         page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var about = new Card { Dock = DockStyle.Fill, Padding = new Padding(20, 14, 20, 12), Margin = new Padding(0, 0, 0, 12) };
@@ -579,12 +580,36 @@ sealed partial class TuningWindow
         startupSwitch.CheckedChanged += (sender, args) => SetStartsWithWindows(startupSwitch.Checked);
         startup.Controls.Add(startupSwitch);
 
+        var fx = new Card { Dock = DockStyle.Fill, Padding = new Padding(20, 8, 20, 8), Margin = new Padding(0, 0, 0, 12) };
+        var fxRows = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+        fxRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        fxRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        fxRows.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        fxSwitchAbout = new WorkspaceSwitch("Saturation, black and white, colorblind: all monitors", 460) { Checked = colorFxAll, Dock = DockStyle.Left };
+        fxSwitchAbout.CheckedChanged += (sender, args) => SetColorFxAll(fxSwitchAbout.Checked);
+        fxRows.Controls.Add(fxSwitchAbout, 0, 0);
+        fxRows.Controls.Add(CardNote("If this is off, saturation, vibrance, black & white and colorblind won't work any more. Windows can only apply them to all monitors at once."), 0, 1);
+        fx.Controls.Add(fxRows);
+
         var diag = new Card { Dock = DockStyle.Fill, Padding = new Padding(20, 14, 20, 12), Margin = Padding.Empty };
         var diagRows = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
         diagRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         diagRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         diagRows.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        diagRows.RowCount = 3;
+        diagRows.RowStyles.Clear();
+        diagRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+        diagRows.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        diagRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         diagRows.Controls.Add(CardTitle("What's working"), 0, 0);
+        var monitorTest = new FlatButton { Text = "Test per-monitor control", Anchor = AnchorStyles.Left | AnchorStyles.Top, Margin = Padding.Empty };
+        monitorTest.Click += (sender, args) =>
+        {
+            string result = RunMonitorTest();
+            RefreshDiagnostics();
+            diagnostics.Text += "\n\n" + result;
+        };
+        diagRows.Controls.Add(monitorTest, 0, 2);
         diagnostics = LabelFor("");
         diagnostics.AutoSize = false;
         diagnostics.TextAlign = ContentAlignment.TopLeft;
@@ -594,7 +619,8 @@ sealed partial class TuningWindow
 
         page.Controls.Add(about, 0, 0);
         page.Controls.Add(startup, 0, 1);
-        page.Controls.Add(diag, 0, 2);
+        page.Controls.Add(fx, 0, 2);
+        page.Controls.Add(diag, 0, 3);
         return page;
     }
 }

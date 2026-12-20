@@ -187,7 +187,7 @@ sealed partial class TuningWindow
         {
             var values = CurrentValues();
             previewRamp = BuildRampFromValues(Identity(), values);
-            previewMatrix = ColorEngine.ColorMatrix(values);
+            previewMatrix = ActiveMatrix(values);
         }
         return previewRamp;
     }

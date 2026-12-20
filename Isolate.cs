@@ -9,6 +9,46 @@ sealed partial class TuningWindow
     Dictionary<string, ushort[]> otherRamps;
     bool rampLeaks, leakUnfixable;
 
+    // Windows can only apply saturation / black & white / colorblind to ALL monitors at once.
+    // By default they are skipped so presets only touch the selected monitor.
+    bool colorFxAll;
+    bool syncingFx;
+    WorkspaceSwitch fxSwitchAbout, fxSwitchManual;
+
+    // With a single monitor there is nothing else to affect, so the effects are always on.
+    bool ColorFxOn { get { return colorFxAll || Screen.AllScreens.Length < 2; } }
+
+    float[] ActiveMatrix(int[] v)
+    {
+        return ColorFxOn ? ColorEngine.ColorMatrix(v) : null;
+    }
+
+    void SetColorFxAll(bool on)
+    {
+        if (syncingFx) return;
+        syncingFx = true;
+        colorFxAll = on;
+        WriteSetting("ColorFxAll", on ? 1 : 0);
+        if (fxSwitchAbout != null) fxSwitchAbout.Checked = on;
+        if (fxSwitchManual != null) fxSwitchManual.Checked = on;
+        syncingFx = false;
+        if (original != null && appliedValues != null)
+        {
+            ColorEngine.SetScreenMatrix(ActiveMatrix(appliedValues));
+            ScheduleObsSync();
+        }
+        RefreshPreviewFrame();
+    }
+
+    int[] WithoutColorFx(int[] v)
+    {
+        if (ColorFxOn) return v;
+        var copy = ColorEngine.Pad(v);
+        copy[ColorEngine.Saturation] = 100; copy[ColorEngine.Vibrance] = 0; copy[ColorEngine.BlackWhite] = 0;
+        copy[ColorEngine.ColorblindMode] = 0;
+        return copy;
+    }
+
     static bool ExactRamp(ushort[] a, ushort[] b)
     {
         if (a == null || b == null || a.Length != b.Length) return false;

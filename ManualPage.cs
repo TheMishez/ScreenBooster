@@ -11,7 +11,7 @@ sealed partial class TuningWindow
     Label pillName, pillSub;
     readonly List<FlatButton> chips = new List<FlatButton>();
     SelectBox colorblindBox;
-    Label sharpNote;
+    Label sharpNote, fxNote;
     CurveEditor curveEditor;
 
     Control BuildManualPage()
@@ -231,6 +231,16 @@ sealed partial class TuningWindow
         color.AddPrimary(SliderRow(vibrance, Percent));
         color.AddPrimary(SliderRow(warmth, Percent));
         color.AddExtra(SliderRow(tint, Plain));
+        fxSwitchManual = new WorkspaceSwitch("Show on all monitors", 240) { Checked = colorFxAll };
+        fxSwitchManual.CheckedChanged += (sender, args) => SetColorFxAll(fxSwitchManual.Checked);
+        fxNote = new Label
+        {
+            Text = "If this is off, saturation, vibrance, black & white and colorblind won't work any more. Windows can only apply them to all monitors at once.",
+            UseMnemonic = false, ForeColor = Ui.Muted, Font = Ui.Small, Height = 52, AutoSize = false,
+            TextAlign = ContentAlignment.TopLeft, Margin = Padding.Empty
+        };
+        color.AddPrimary(fxSwitchManual);
+        color.AddPrimary(fxNote);
         flow.Controls.Add(color);
 
         var sharpSection = new FoldSection("Sharpen");
@@ -405,8 +415,17 @@ sealed partial class TuningWindow
         var secondary = new BufferedFlow { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
         var revert = AddButton(secondary, "Revert", () =>
         {
-            SetAll(baselineValues);
-            status.Text = "Back to " + currentPresetName + " as loaded.";
+            // Back to your monitor's own settings: undo everything on screen and zero the sliders.
+            EndCountdown();
+            Restore(true);
+            SetAll(ColorEngine.Defaults);
+            currentPresetName = "Custom";
+            baselineValues = (int[])ColorEngine.Defaults.Clone();
+            baselineName = "Custom";
+            UpdateChips();
+            UpdatePill();
+            UpdateTray();
+            status.Text = "Back to your monitor's default settings.";
         }, ButtonKind.Ghost);
         var export = AddButton(secondary, "Export .cube", ExportLut, ButtonKind.Ghost);
         var save = AddButton(secondary, "Save as preset", SavePresetAs, ButtonKind.Primary);

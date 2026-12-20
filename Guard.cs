@@ -70,7 +70,7 @@ sealed partial class TuningWindow
             if (!Native.GetDeviceGammaRamp(dc, current) || SameRamp(current, lastWritten))
             {
                 // The ramp is fine; the color effect may still need a nudge after a display change.
-                if (appliedValues != null && ColorEngine.MatrixActive) ColorEngine.SetScreenMatrix(ColorEngine.ColorMatrix(appliedValues));
+                if (appliedValues != null && ColorEngine.MatrixActive) ColorEngine.SetScreenMatrix(ActiveMatrix(appliedValues));
                 return;
             }
             var now = DateTime.UtcNow;
@@ -85,7 +85,7 @@ sealed partial class TuningWindow
                 return;
             }
             Native.SetDeviceGammaRamp(dc, lastWritten);
-            if (appliedValues != null) ColorEngine.SetScreenMatrix(ColorEngine.ColorMatrix(appliedValues));
+            if (appliedValues != null) ColorEngine.SetScreenMatrix(ActiveMatrix(appliedValues));
         }
         finally { Native.DeleteDC(dc); }
     }

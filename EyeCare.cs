@@ -45,6 +45,7 @@ sealed partial class TuningWindow
 
     void LoadSettings()
     {
+        colorFxAll = ReadSetting("ColorFxAll", 1) == 1;
         eyeOn = ReadSetting("EyeCare", 0) == 1;
         eyeStrength = Math.Max(0, Math.Min(100, ReadSetting("EyeStrength", 40)));
         scheduleOn = ReadSetting("EyeSchedule", 0) == 1;

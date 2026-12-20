@@ -10,6 +10,7 @@ sealed partial class TuningWindow
     int eyeStrength = 40;
     string currentPresetName = "Custom";
     int[] baselineValues = (int[])ColorEngine.Defaults.Clone();
+    string baselineName = "Custom";
     WorkspaceSwitch showOnScreen;
     readonly Timer liveTimer = new Timer { Interval = 25 };
     readonly Timer sharpTimer = new Timer { Interval = 250 };
@@ -105,7 +106,7 @@ sealed partial class TuningWindow
 
     void ApplyExtras(int[] v, Rectangle bounds)
     {
-        var matrix = ColorEngine.ColorMatrix(v);
+        var matrix = ActiveMatrix(v);
         colorFailure = null;
         if (!ColorEngine.SetScreenMatrix(matrix))
             colorFailure = "Windows couldn't apply the color effects (saturation, black & white, colorblind) on this system.";
@@ -143,6 +144,7 @@ sealed partial class TuningWindow
         SetAll(values);
         currentPresetName = name;
         baselineValues = ColorEngine.Pad(values);
+        baselineName = name;
         UpdateChips();
         UpdatePill();
         if (show)
