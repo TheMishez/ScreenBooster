@@ -8,7 +8,7 @@ A lightweight Windows display tuner for NVIDIA and AMD graphics. Gamma, contrast
 
 On Windows with .NET Framework 4.x (already part of Windows 10/11), run this in PowerShell **from this folder**:
 
-    cd C:\Users\igoha\Documents\GitHub\ScreenBooster
+    cd <your ScreenBooster folder>
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /langversion:5 /target:winexe /r:System.Security.dll /win32icon:EZGG.ico /resource:EZGG.png,ScreenBooster.EZGG.png /resource:EZGG.ico,ScreenBooster.EZGG.ico /out:ScreenBooster.exe *.cs
 
 Or just double-click `build.bat` (same command, includes the icon).

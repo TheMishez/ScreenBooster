@@ -186,7 +186,9 @@ sealed class ObsClient : IDisposable
             }
             Connected = true;
             Error = "";
-            var ignored = ReceiveLoop();
+#pragma warning disable 4014
+            ReceiveLoop();   // runs until the socket closes
+#pragma warning restore 4014
             return true;
         }
         catch (Exception ex)

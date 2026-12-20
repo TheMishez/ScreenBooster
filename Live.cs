@@ -9,8 +9,6 @@ sealed partial class TuningWindow
     bool eyeOn, eyeSuspended;
     int eyeStrength = 40;
     string currentPresetName = "Custom";
-    int[] baselineValues = (int[])ColorEngine.Defaults.Clone();
-    string baselineName = "Custom";
     WorkspaceSwitch showOnScreen;
     readonly Timer liveTimer = new Timer { Interval = 25 };
     readonly Timer sharpTimer = new Timer { Interval = 250 };
@@ -143,8 +141,6 @@ sealed partial class TuningWindow
     {
         SetAll(values);
         currentPresetName = name;
-        baselineValues = ColorEngine.Pad(values);
-        baselineName = name;
         UpdateChips();
         UpdatePill();
         if (show)

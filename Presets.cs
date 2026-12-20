@@ -157,8 +157,6 @@ sealed partial class TuningWindow
             Directory.CreateDirectory(PresetFolder());
             WritePresetFile(Path.Combine(PresetFolder(), name + ".screenbooster"), name, CurrentValues());
             currentPresetName = name;
-            baselineValues = CurrentValues();
-            baselineName = name;
             UpdateChips();
             UpdatePill();
             RebuildPresetViews();

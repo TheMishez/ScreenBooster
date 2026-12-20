@@ -164,7 +164,7 @@ sealed class CurveEditor : Control
 
     Rectangle Area() { return new Rectangle(16, 12, Math.Max(10, Width - 32), Math.Max(10, Height - 24)); }
 
-    PointF Handle(Rectangle area, int curve, int i)
+    PointF PointHandle(Rectangle area, int curve, int i)
     {
         return new PointF(area.Left + area.Width * i / (float)(ColorEngine.CurvePoints - 1),
             area.Bottom - area.Height * Value(curve, i) / 1000f);
@@ -183,7 +183,7 @@ sealed class CurveEditor : Control
         double bestDistance = 18 * 18;
         for (int i = 0; i < ColorEngine.CurvePoints; i++)
         {
-            var h = Handle(area, active, i);
+            var h = PointHandle(area, active, i);
             double d = (h.X - p.X) * (h.X - p.X) + (h.Y - p.Y) * (h.Y - p.Y);
             if (d < bestDistance) { bestDistance = d; best = i; }
         }
@@ -302,7 +302,7 @@ sealed class CurveEditor : Control
         using (var strong = new Pen(Inks[active], 2.2f)) g.DrawLines(strong, Line(area, active));
         for (int i = 0; i < ColorEngine.CurvePoints; i++)
         {
-            var h = Handle(area, active, i);
+            var h = PointHandle(area, active, i);
             bool chosen = i == dragging || (Focused && ShowFocusCues && i == focusPoint);
             float r = chosen ? 7.5f : 6f;
             using (var ring = new SolidBrush(Color.FromArgb(210, Ui.Bg))) g.FillEllipse(ring, h.X - r - 2, h.Y - r - 2, (r + 2) * 2, (r + 2) * 2);

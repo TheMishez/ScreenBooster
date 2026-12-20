@@ -420,8 +420,6 @@ sealed partial class TuningWindow
             Restore(true);
             SetAll(ColorEngine.Defaults);
             currentPresetName = "Custom";
-            baselineValues = (int[])ColorEngine.Defaults.Clone();
-            baselineName = "Custom";
             UpdateChips();
             UpdatePill();
             UpdateTray();

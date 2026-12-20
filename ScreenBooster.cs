@@ -50,7 +50,6 @@ static class Program
 sealed partial class TuningWindow : Form
 {
     static readonly Color Accent = Ui.Accent;
-    readonly Color panel = Ui.Card;
     readonly Color muted = Ui.Muted;
     readonly SelectBox display = new SelectBox { AccessibleName = "Display" };
     readonly SliderBar gamma = Slider("Gamma", 75, 160, 100);
