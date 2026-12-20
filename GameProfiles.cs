@@ -13,9 +13,6 @@ sealed partial class TuningWindow
     const string ProfileKey = @"Software\ScreenBooster\GameProfiles";
     readonly Dictionary<string, int[]> profiles = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
     NotifyIcon tray;
-    ContextMenuStrip trayMenu;
-    ToolStripMenuItem trayState;
-    ToolStripMenuItem trayPause;
     FocusCallback focusChanged;
     IntPtr focusHook;
     string activeProfile;
@@ -25,17 +22,12 @@ sealed partial class TuningWindow
 
     void StartProfiles()
     {
-        trayMenu = new ContextMenuStrip { BackColor = panel, ForeColor = ForeColor, ShowImageMargin = false, Renderer = new DarkRenderer() };
-        trayState = new ToolStripMenuItem { Enabled = false };
-        trayMenu.Items.Add(trayState);
-        trayMenu.Items.Add("Open ScreenBooster", null, (sender, args) => ShowWindow());
-        trayPause = new ToolStripMenuItem("Pause automatic switching");
-        trayPause.Click += (sender, args) => SetProfilesPaused(!profilesPaused);
-        trayMenu.Items.Add(trayPause);
-        trayMenu.Items.Add("Toggle tuning", null, (sender, args) => ToggleTuning());
-        trayMenu.Items.Add("Exit", null, (sender, args) => { ShowWindow(); Close(); });
-        tray = new NotifyIcon { Icon = SystemIcons.Application, ContextMenuStrip = trayMenu, Visible = true };
-        tray.DoubleClick += (sender, args) => ShowWindow();
+        tray = new NotifyIcon { Icon = TrayIcon(), Visible = true };
+        tray.MouseUp += (sender, args) =>
+        {
+            if (args.Button == MouseButtons.Right) ShowFlyout();
+            else if (args.Button == MouseButtons.Left) { if (Visible && WindowState != FormWindowState.Minimized) Hide(); else ShowWindow(); }
+        };
 
         try
         {
@@ -70,7 +62,6 @@ sealed partial class TuningWindow
         {
             tray.Visible = false;
             tray.Dispose();
-            trayMenu.Dispose();
         }
     }
 
@@ -96,8 +87,6 @@ sealed partial class TuningWindow
         else if (profilesPaused) state = "Automatic switching paused";
         else if (focusHook == IntPtr.Zero) state = "Automatic switching unavailable";
         else state = profiles.Count == 0 ? "No game profiles configured" : "Waiting for a profiled game";
-        trayState.Text = state;
-        trayPause.Text = profilesPaused ? "Resume automatic switching" : "Pause automatic switching";
         string tooltip = "ScreenBooster • " + state;
         int length = Math.Min(63, tooltip.Length);
         if (char.IsHighSurrogate(tooltip[length - 1])) length--;
@@ -128,14 +117,14 @@ sealed partial class TuningWindow
         BeginInvoke(new Action(() =>
         {
             focusUpdateQueued = false;
-            if (focusHook != IntPtr.Zero) RefreshActiveProfile();
+            if (focusHook != IntPtr.Zero) { RefreshActiveProfile(); QueueVerify(); }
         }));
     }
 
     void RefreshActiveProfile()
     {
         if (tuningDisabled || profilesPaused || profiles.Count == 0 || IsDisposed) return;
-        if (original != null && activeProfile == null) return;
+        if (original != null && activeProfile == null && !EyeOnly) return;
 
         profileFailure = null;
         var window = GetForegroundWindow();
@@ -145,7 +134,7 @@ sealed partial class TuningWindow
         string executable = ForegroundExecutable(pid);
         if (activeProfile != null && string.Equals(activeProfile, executable, StringComparison.OrdinalIgnoreCase)) return;
 
-        if (activeProfile != null && !Restore(false))
+        if ((activeProfile != null || EyeOnly) && !Restore(false))
         {
             profileFailure = "Could not restore the previous game profile.";
             UpdateTray();
@@ -156,6 +145,7 @@ sealed partial class TuningWindow
         var choice = display.SelectedItem as DisplayChoice;
         if (choice != null && executable != null && profiles.TryGetValue(executable, out values))
             ApplyProfile(choice.Screen.DeviceName, executable, values);
+        else EnsureEyeCare();
         UpdateTray();
     }
 
@@ -188,13 +178,17 @@ sealed partial class TuningWindow
                 status.Text = profileFailure = "Windows could not read this display's gamma ramp.";
                 return;
             }
-            var adjusted = BuildRamp(baseline, values[0], values[1], values[2], values[3],
-                values[4], values[5], values[6], values[7], values[8], values[9], values[10], values[11], values[12]);
+            var effective = Effective(values);
+            var adjusted = BuildRampFromValues(baseline, effective);
             if (Native.SetDeviceGammaRamp(dc, adjusted))
             {
                 original = baseline;
                 activeDevice = device;
                 activeProfile = executable;
+                ApplyExtras(effective, Screen.AllScreens[Math.Max(0, Math.Min(Screen.AllScreens.Length - 1, display.SelectedIndex))].Bounds);
+                appliedValues = effective;
+                lastWritten = adjusted;
+                ScheduleObsSync();
                 status.Text = "Game profile active: " + Path.GetFileNameWithoutExtension(executable);
             }
             else status.Text = profileFailure = "Windows rejected this game profile's display settings.";
@@ -211,15 +205,33 @@ sealed partial class TuningWindow
         return ParseProfile(fields) == null && ParseProfile(new string[0]) == null;
     }
 
+    // Accepts the full set, or the 13 values older saves carry (the rest take their defaults).
     int[] ParseProfile(string[] fields)
     {
         var sliders = PresetControls();
-        if (fields == null || fields.Length != sliders.Length) return null;
-        var values = new int[fields.Length];
-        for (int i = 0; i < values.Length; i++)
+        if (fields == null || (fields.Length != sliders.Length && fields.Length != ColorEngine.LegacyCount)) return null;
+        var values = (int[])ColorEngine.Defaults.Clone();
+        for (int i = 0; i < fields.Length; i++)
             if (!int.TryParse(fields[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out values[i]) ||
                 values[i] < sliders[i].Minimum || values[i] > sliders[i].Maximum) return null;
         return values;
+    }
+
+    Icon TrayIcon()
+    {
+        try
+        {
+            using (var bitmap = new Bitmap(32, 32))
+            using (var g = Graphics.FromImage(bitmap))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+                using (var disc = new SolidBrush(Ui.Accent)) g.FillEllipse(disc, 2, 2, 28, 28);
+                using (var half = new SolidBrush(Color.FromArgb(24, 24, 24))) g.FillPie(half, 6, 6, 20, 20, 90, 180);
+                return Icon.FromHandle(bitmap.GetHicon());
+            }
+        }
+        catch (ExternalException) { return SystemIcons.Application; }
     }
 
     Control profilesPage;
@@ -264,8 +276,8 @@ sealed partial class TuningWindow
         {
             string path = profileList.SelectedItem as string;
             if (path == null) return;
-            var sliders = PresetControls();
-            for (int i = 0; i < sliders.Length; i++) sliders[i].Value = profiles[path][i];
+            SetAll(profiles[path]);
+            MarkCustom();
             status.Text = Path.GetFileNameWithoutExtension(path) + " settings loaded into the editor.";
             OpenWorkspacePage(manualPage, manualNav);
         });

@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -16,14 +17,19 @@ static class Program
         bool first;
         using (var instance = new System.Threading.Mutex(true, @"Local\ScreenBooster", out first))
         {
-            if (!first) return 2;
+            if (!first)
+            {
+                // Already running: hand the command (or just "show") to that window and leave.
+                string reply = RemoteControl.Send(RemoteControl.FromArguments(args));
+                return reply != null && reply.StartsWith("ok", StringComparison.Ordinal) ? 0 : 2;
+            }
             using (var window = new TuningWindow())
             {
                 if (Array.IndexOf(args, "--self-test") >= 0)
                 {
                     window.Show();
                     Application.DoEvents();
-                    if (!TuningWindow.RowsFit(window) || !window.CheckProfileFormat() || !TuningWindow.CheckHotkeyFormat() || !window.CheckDisplayPreview() || !window.CheckShareCode()) return 3;
+                    if (!TuningWindow.RowsFit(window) || !window.CheckProfileFormat() || !TuningWindow.CheckHotkeyFormat() || !window.CheckDisplayPreview() || !window.CheckShareCode() || !TuningWindow.CheckRemoteCommands() || !window.CheckColorEngine()) return 3;
                     window.OpenEditorForSelfTest();
                     window.Size = window.MinimumSize;
                     Application.DoEvents();
@@ -50,7 +56,7 @@ sealed partial class TuningWindow : Form
     readonly SliderBar gamma = Slider("Gamma", 75, 160, 100);
     readonly SliderBar brightness = Slider("Brightness", -12, 12, 0);
     readonly SliderBar contrast = Slider("Contrast", 85, 115, 100);
-    readonly SliderBar warmth = Slider("Warmth", 0, 45, 0);
+    readonly SliderBar warmth = Slider("Temperature", 0, 45, 0);
     readonly SliderBar exposure = Slider("Exposure", -25, 25, 0);
     readonly SliderBar shadows = Slider("Shadows", -25, 25, 0);
     readonly SliderBar highlights = Slider("Highlights", -25, 25, 0);
@@ -60,6 +66,30 @@ sealed partial class TuningWindow : Form
     readonly SliderBar blackPoint = Slider("Black point", 0, 12, 0);
     readonly SliderBar tint = Slider("Tint", -30, 30, 0);
     readonly SliderBar dim = Slider("Screen dim", 0, 25, 0);
+    readonly SliderBar redGamma = Slider("Red gamma", 75, 160, 100);
+    readonly SliderBar greenGamma = Slider("Green gamma", 75, 160, 100);
+    readonly SliderBar blueGamma = Slider("Blue gamma", 75, 160, 100);
+    readonly SliderBar redLift = Slider("Red black level", -12, 12, 0);
+    readonly SliderBar greenLift = Slider("Green black level", -12, 12, 0);
+    readonly SliderBar blueLift = Slider("Blue black level", -12, 12, 0);
+    readonly SliderBar saturation = Slider("Saturation", 0, 200, 100);
+    readonly SliderBar vibrance = Slider("Vibrance", 0, 100, 0);
+    readonly SliderBar blackWhite = Slider("Black & white", 0, 100, 0);
+    readonly SliderBar sharpen = Slider("Sharpen", 0, 100, 0);
+    readonly SliderBar colorblindMode = Slider("Colorblind mode", 0, 6, 0);
+    readonly SliderBar colorblindStrength = Slider("Strength", 0, 100, 100);
+    // Five points per curve: master, red, green, blue. They live in sliders so presets, profiles and
+    // share codes treat them like every other value.
+    readonly SliderBar[] curvePoints = MakeCurvePoints();
+    SliderBar[] allControls;
+
+    static SliderBar[] MakeCurvePoints()
+    {
+        var points = new SliderBar[4 * ColorEngine.CurvePoints];
+        for (int i = 0; i < points.Length; i++)
+            points[i] = new SliderBar(0, 1000, ColorEngine.Defaults[ColorEngine.CurveBase + i]);
+        return points;
+    }
 
     Image brandImage;
     StatusPill stateChip;
@@ -76,8 +106,8 @@ sealed partial class TuningWindow : Form
     {
         Text = "ScreenBooster";
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(1200, 710);
-        MinimumSize = new Size(1000, 745);
+        ClientSize = new Size(1260, 790);
+        MinimumSize = new Size(1080, 800);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = Ui.Body;
         BackColor = Ui.Bg;
@@ -88,17 +118,19 @@ sealed partial class TuningWindow : Form
             display.Items.Add(new DisplayChoice(screen));
         if (display.Items.Count > 0) display.SelectedIndex = 0;
 
-        var editor = BuildEditorPage();
-        foreach (var slider in PresetControls())
-            slider.ValueChanged += (sender, args) => RefreshPreviewFrame();
+        LoadSettings();
+        var manual = BuildManualPage();
+        WireLive();
+        WireObs();
+        StartGuard();
 
         status.ForeColor = Ui.Text;
-        status.Text = "Choose a preset or adjust the sliders, then preview.";
-        hint = LabelFor("A preview reverts after 12 seconds unless you keep it.");
+        status.Text = "Pick a preset or adjust the sliders, then turn on Show on screen.";
+        hint = LabelFor("Esc restores your display at any time.");
         hint.ForeColor = muted;
         hint.Font = Ui.Small;
         hint.AutoEllipsis = true;
-        BuildWorkspaceNavigation(editor);
+        BuildWorkspaceNavigation(manual);
 
         keep.Click += (sender, args) =>
         {
@@ -129,185 +161,58 @@ sealed partial class TuningWindow : Form
         };
         Shown += (sender, args) =>
         {
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "--self-test") < 0)
+            var commandLine = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(commandLine, "--self-test") < 0)
+            {
                 StartProfiles();
+                StartRemote();
+                AutoConnectObs();
+                EnsureEyeCare();
+                if (Array.IndexOf(commandLine, "--tray") >= 0) Hide();
+            }
         };
-        FormClosed += (sender, args) => StopProfiles();
+        FormClosed += (sender, args) =>
+        {
+            StopProfiles();
+            StopGuard();
+            RemoteControl.Stop();
+            obs.Dispose();
+            ColorEngine.ResetScreenMatrix();
+            ColorEngine.RestoreSharpness();
+        };
         VisibleChanged += (sender, args) => { if (!Visible) StopLivePreview(); };
         KeyPreview = true;
         KeyDown += (sender, args) =>
         {
             if (args.KeyCode == Keys.Escape) { Restore(true); args.Handled = true; }
         };
+        display.SelectedIndexChanged += (sender, args) => UpdatePill();
         UpdateStateChip();
+        UpdatePill();
     }
 
-    // ---- Display editor page: preview + tone graph on the left, sliders on the right, actions below. ----
-
-    Control BuildEditorPage()
+    internal bool CheckColorEngine()
     {
-        var page = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
-        page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        page.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
-
-        var workspace = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 300));
-        workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        var left = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 0, 12, 0) };
-        left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        left.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
-        left.Controls.Add(BuildDisplayPreview(), 0, 0);
-        left.Controls.Add(BuildGraphCard(), 0, 1);
-        workspace.Controls.Add(left, 0, 0);
-        workspace.Controls.Add(BuildInspector(), 1, 0);
-
-        page.Controls.Add(workspace, 0, 0);
-        page.Controls.Add(BuildActionBar(), 0, 1);
-        return page;
-    }
-
-    Control BuildGraphCard()
-    {
-        var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(14, 10, 14, 12), Margin = Padding.Empty };
-        var layout = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var title = LabelFor("Tone response");
-        title.Font = Ui.Strong;
-        title.Margin = Padding.Empty;
-        layout.Controls.Add(title, 0, 0);
-        layout.Controls.Add(BuildToneGraph(), 0, 1);
-        card.Controls.Add(layout);
-        return card;
-    }
-
-    Control BuildInspector()
-    {
-        var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(14, 12, 8, 12), Margin = Padding.Empty };
-        var layout = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        var toneRows = new[]
-        {
-            SliderRow(gamma, value => (value / 100d).ToString("0.00", CultureInfo.InvariantCulture)),
-            SliderRow(brightness, value => value.ToString("+0;-0;0")),
-            SliderRow(contrast, value => value + "%"),
-            SliderRow(exposure, value => (value / 100d).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture)),
-            SliderRow(shadows, value => value.ToString("+0;-0;0")),
-            SliderRow(highlights, value => value.ToString("+0;-0;0")),
-            SliderRow(blackPoint, value => value + "%")
-        };
-        var colorRows = new[]
-        {
-            SliderRow(tint, value => value.ToString("+0;-0;0")),
-            SliderRow(dim, value => value + "%"),
-            SliderRow(warmth, value => value + "%"),
-            SliderRow(red, value => value + "%"),
-            SliderRow(green, value => value + "%"),
-            SliderRow(blue, value => value + "%")
-        };
-
-        var adjust = new BufferedFlow
-        {
-            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
-            AutoScroll = true, Margin = Padding.Empty, Padding = new Padding(0, 0, 6, 0)
-        };
-        Ui.DarkScroll(adjust);
-
-        var tabBack = new Card { Dock = DockStyle.Fill, Radius = 10, BackColor = Ui.Rail, Padding = new Padding(3), Margin = new Padding(0, 0, 6, 8) };
-        var tabs = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
-        for (int i = 0; i < 3; i++) tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
-        tabs.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var tabsByMode = new FlatButton[3];
-        var captions = new[] { "Adjust", "All light", "All color" };
-
-        Action<int> selectMode = mode =>
-        {
-            adjust.SuspendLayout();
-            foreach (Control child in new System.Collections.ArrayList(adjust.Controls))
-            {
-                adjust.Controls.Remove(child);
-                if (child is Label) child.Dispose();
-            }
-            if (mode == 0)
-            {
-                AddInspectorHeading(adjust, "Light", true);
-                foreach (int index in new[] { 0, 2, 6, 4 }) adjust.Controls.Add(toneRows[index]);
-                AddInspectorHeading(adjust, "Color", false);
-                foreach (int index in new[] { 2, 0, 1 }) adjust.Controls.Add(colorRows[index]);
-            }
-            else if (mode == 1)
-            {
-                AddInspectorHeading(adjust, "Light", true);
-                foreach (Control row in toneRows) adjust.Controls.Add(row);
-            }
-            else
-            {
-                AddInspectorHeading(adjust, "Color", true);
-                foreach (Control row in colorRows) adjust.Controls.Add(row);
-            }
-            SizeAdjustRows(adjust);
-            for (int i = 0; i < tabsByMode.Length; i++) tabsByMode[i].Selected = i == mode;
-            adjust.ResumeLayout(true);
-            adjust.AutoScrollPosition = Point.Empty;
-        };
-        for (int i = 0; i < 3; i++)
-        {
-            int mode = i;
-            var tab = new FlatButton
-            {
-                Text = captions[i], Kind = ButtonKind.Tab, AutoSize = false, Dock = DockStyle.Fill,
-                Margin = Padding.Empty, MinimumSize = Size.Empty
-            };
-            tab.Click += (sender, args) => selectMode(mode);
-            tabsByMode[i] = tab;
-            tabs.Controls.Add(tab, i, 0);
-        }
-        tabBack.Controls.Add(tabs);
-        adjust.SizeChanged += (sender, args) => SizeAdjustRows(adjust);
-        selectMode(0);
-
-        layout.Controls.Add(tabBack, 0, 0);
-        layout.Controls.Add(adjust, 0, 1);
-        card.Controls.Add(layout);
-        return card;
-    }
-
-    Control BuildActionBar()
-    {
-        var bar = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = new Padding(0, 12, 0, 0) };
-        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        var primary = Row();
-        AddButton(primary, "Try on display", Preview, ButtonKind.Primary);
-        keep.Margin = new Padding(0, 0, 8, 0);
-        primary.Controls.Add(keep);
-        AddButton(primary, "Restore display", () => Restore(true));
-
-        var secondary = new BufferedFlow { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
-        foreach (var ghost in new[]
-        {
-            AddButton(secondary, "Save preset", SavePreset, ButtonKind.Ghost),
-            AddButton(secondary, "Load preset", LoadPreset, ButtonKind.Ghost),
-            AddButton(secondary, "Export .cube", ExportLut, ButtonKind.Ghost)
-        })
-        {
-            ghost.Padding = new Padding(10, 0, 10, 0);
-            ghost.Margin = new Padding(0, 0, 2, 0);
-        }
-
-        bar.Controls.Add(primary, 0, 0);
-        bar.Controls.Add(secondary, 1, 0);
-        return bar;
+        var v = (int[])ColorEngine.Defaults.Clone();
+        if (ColorEngine.ColorMatrix(v) != null) return false;
+        v[ColorEngine.BlackWhite] = 100;
+        var gray = ColorEngine.ColorMatrix(v);
+        if (gray == null || Math.Abs(gray[0] - gray[3]) > 0.001 || Math.Abs(gray[1] - gray[4]) > 0.001) return false;
+        v = (int[])ColorEngine.Defaults.Clone();
+        v[ColorEngine.ColorblindMode] = 2;
+        if (ColorEngine.ColorMatrix(v) == null) return false;
+        // Curves: a lifted midpoint raises the middle of the ramp, a straight curve changes nothing.
+        v = (int[])ColorEngine.Defaults.Clone();
+        var flat = BuildRampFromValues(Identity(), v);
+        for (int i = 0; i < flat.Length; i++) if (flat[i] != (i % 256) * 257) return false;
+        v[ColorEngine.CurveBase + 2] = 650;
+        var lifted = BuildRampFromValues(Identity(), v);
+        if (lifted[128] <= flat[128] || lifted[0] != 0 || lifted[255] != 65535) return false;
+        for (int i = 1; i < 256; i++) if (lifted[i] < lifted[i - 1]) return false;
+        // A short profile (older saves) pads to the full set, and the LUT text has the right size.
+        var padded = ParseProfile(new[] { "110", "0", "100", "0", "0", "0", "0", "100", "100", "100", "0", "0", "0" });
+        if (padded == null || padded.Length != ColorEngine.Count || padded[ColorEngine.Saturation] != 100) return false;
+        return CubeText(ColorEngine.Defaults, 5).Split('\n').Length == 5 * 5 * 5 + 5;
     }
 
     // ---- Small layout helpers ----
@@ -350,7 +255,7 @@ sealed partial class TuningWindow : Form
 
     static Label LabelFor(string caption)
     {
-        return new Label { Text = caption, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+        return new Label { Text = caption, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
     }
 
     static FlowLayoutPanel Row()
@@ -361,27 +266,6 @@ sealed partial class TuningWindow : Form
     static SliderBar Slider(string name, int min, int max, int value)
     {
         return new SliderBar(min, max, value) { AccessibleName = name, Dock = DockStyle.Fill, Margin = Padding.Empty };
-    }
-
-    void AddInspectorHeading(FlowLayoutPanel group, string text, bool first)
-    {
-        var label = LabelFor(text.ToUpperInvariant());
-        label.Dock = DockStyle.None;
-        label.Height = 24;
-        label.Margin = new Padding(0, first ? 2 : 10, 0, 0);
-        label.ForeColor = muted;
-        label.Font = Ui.Section;
-        group.Controls.Add(label);
-    }
-
-    static void SizeAdjustRows(FlowLayoutPanel adjust)
-    {
-        int width = Math.Max(30, adjust.ClientSize.Width - adjust.Padding.Horizontal);
-        foreach (Control row in adjust.Controls)
-        {
-            row.Width = width;
-            if (!(row is Label)) row.Height = 42;
-        }
     }
 
     Control SliderRow(SliderBar slider, Func<int, string> format)
@@ -423,84 +307,54 @@ sealed partial class TuningWindow : Form
         else stateChip.Set(false, "Original display");
     }
 
-    void SetValues(int g, int b, int c, int w)
-    {
-        gamma.Value = g;
-        brightness.Value = b;
-        contrast.Value = c;
-        warmth.Value = w;
-        exposure.Value = shadows.Value = highlights.Value = blackPoint.Value = tint.Value = dim.Value = 0;
-        red.Value = green.Value = blue.Value = 100;
-    }
-
     SliderBar[] PresetControls()
     {
-        return new[] { gamma, brightness, contrast, warmth, exposure, shadows, highlights, red, green, blue, blackPoint, tint, dim };
-    }
-
-    void SavePreset()
-    {
-        using (var dialog = new SaveFileDialog { Filter = "ScreenBooster preset (*.screenbooster)|*.screenbooster", DefaultExt = "screenbooster" })
+        if (allControls == null)
         {
-            if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            try
+            var list = new List<SliderBar>
             {
-                var values = Array.ConvertAll(PresetControls(), slider => slider.Value.ToString(CultureInfo.InvariantCulture));
-                File.WriteAllLines(dialog.FileName, new[] { "ScreenBooster preset 1", string.Join(",", values) });
-                status.Text = "Preset saved.";
-            }
-            catch (IOException) { status.Text = "Could not save the preset."; }
-            catch (UnauthorizedAccessException) { status.Text = "Choose a folder you can write to."; }
+                gamma, brightness, contrast, warmth, exposure, shadows, highlights, red, green, blue, blackPoint, tint, dim,
+                redGamma, greenGamma, blueGamma, redLift, greenLift, blueLift,
+                saturation, vibrance, blackWhite, sharpen, colorblindMode, colorblindStrength
+            };
+            list.AddRange(curvePoints);
+            allControls = list.ToArray();
         }
+        return allControls;
     }
 
-    void LoadPreset()
+    int[] CurrentValues()
     {
-        using (var dialog = new OpenFileDialog { Filter = "ScreenBooster preset (*.screenbooster)|*.screenbooster" })
-        {
-            if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            try
-            {
-                if (new FileInfo(dialog.FileName).Length > 4096)
-                {
-                    status.Text = "This file is too large to be a ScreenBooster preset.";
-                    return;
-                }
-                var lines = File.ReadAllLines(dialog.FileName);
-                var sliders = PresetControls();
-                var fields = lines.Length == 2 ? lines[1].Split(',') : new string[0];
-                if (fields.Length != sliders.Length || lines[0] != "ScreenBooster preset 1")
-                {
-                    status.Text = "This file is not a supported ScreenBooster preset.";
-                    return;
-                }
-
-                var values = new int[sliders.Length];
-                for (int i = 0; i < sliders.Length; i++)
-                {
-                    if (!int.TryParse(fields[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out values[i]) ||
-                        values[i] < sliders[i].Minimum || values[i] > sliders[i].Maximum)
-                    {
-                        status.Text = "The preset contains an out-of-range setting.";
-                        return;
-                    }
-                }
-                for (int i = 0; i < sliders.Length; i++) sliders[i].Value = values[i];
-                status.Text = "Preset loaded. Select Try on display to apply it.";
-            }
-            catch (IOException) { status.Text = "Could not read the preset."; }
-            catch (UnauthorizedAccessException) { status.Text = "Windows denied access to the preset."; }
-        }
+        var sliders = PresetControls();
+        var values = new int[sliders.Length];
+        for (int i = 0; i < values.Length; i++) values[i] = sliders[i].Value;
+        return values;
     }
 
-    void Preview()
+    // Loads a full set of values, with live apply paused so the display changes once instead of 45 times.
+    void SetAll(int[] values)
+    {
+        var sliders = PresetControls();
+        var full = ColorEngine.Pad(values);
+        loadingValues = true;
+        try { for (int i = 0; i < sliders.Length; i++) sliders[i].Value = full[i]; }
+        finally { loadingValues = false; }
+        OnValuesEdited();
+    }
+
+    // Twelve-second trial: applies the sliders, then rolls back unless you press Keep.
+    void Preview() { ApplyValues(CurrentValues(), true); }
+
+    // Applies a full set of values to the selected display. A trial reverts on its own; live apply does not.
+    bool ApplyValues(int[] values, bool trial)
     {
         tuningDisabled = false;
         profileFailure = null;
+        eyeSuspended = false;
         var choice = display.SelectedItem as DisplayChoice;
-        if (choice == null) return;
+        if (choice == null) return false;
         string device = choice.Screen.DeviceName;
-        if (activeDevice != null && (activeProfile != null || activeDevice != device) && !Restore(false)) return;
+        if (activeDevice != null && (activeProfile != null || activeDevice != device) && !Restore(false)) return false;
         IntPtr dc = Native.CreateDC("DISPLAY", device, null, IntPtr.Zero);
         try
         {
@@ -508,24 +362,33 @@ sealed partial class TuningWindow : Form
             if (dc == IntPtr.Zero || !Native.GetDeviceGammaRamp(dc, current))
             {
                 status.Text = "Windows could not read this display's gamma ramp.";
-                return;
+                return false;
             }
             var baseline = original ?? current;
-            var adjusted = BuildRamp(baseline, gamma.Value, brightness.Value, contrast.Value, warmth.Value,
-                exposure.Value, shadows.Value, highlights.Value, red.Value, green.Value, blue.Value, blackPoint.Value, tint.Value, dim.Value);
+            var effective = Effective(values);
+            var adjusted = BuildRampFromValues(baseline, effective);
             if (!Native.SetDeviceGammaRamp(dc, adjusted))
             {
                 status.Text = "Windows rejected this adjustment. Try smaller changes or use SDR.";
-                return;
+                return false;
             }
             original = baseline;
             activeDevice = device;
-            if (!timer.Enabled) beforePreview = current;
-            deadline = DateTime.UtcNow.AddSeconds(12);
-            keep.Enabled = true;
-            status.Text = "Preview active. Reverting in 12 seconds.";
-            timer.Start();
+            lastWritten = adjusted;
+            ApplyExtras(effective, choice.Screen.Bounds);
+            appliedValues = effective;
+            ScheduleObsSync();
+            if (trial)
+            {
+                if (!timer.Enabled) beforePreview = current;
+                deadline = DateTime.UtcNow.AddSeconds(12);
+                keep.Enabled = keep.Visible = true;
+                status.Text = "Trial active. Reverting in 12 seconds.";
+                timer.Start();
+            }
+            else if (timer.Enabled) EndCountdown();
             UpdateTray();
+            return true;
         }
         finally { if (dc != IntPtr.Zero) Native.DeleteDC(dc); }
     }
@@ -533,7 +396,7 @@ sealed partial class TuningWindow : Form
     void EndCountdown()
     {
         timer.Stop();
-        keep.Enabled = false;
+        keep.Enabled = keep.Visible = false;
         beforePreview = null;
     }
 
@@ -546,6 +409,7 @@ sealed partial class TuningWindow : Form
             status.Text = "Preview rollback failed. Select Restore display to retry.";
             return;
         }
+        lastWritten = ReferenceEquals(previous, original) ? null : previous;
         if (ReferenceEquals(previous, original))
         {
             original = null;
@@ -568,7 +432,13 @@ sealed partial class TuningWindow : Form
         activeProfile = null;
         original = null;
         activeDevice = null;
-        status.Text = report ? "Original display settings restored." : "Choose a preset or adjust the sliders, then preview.";
+        ClearExtras();
+        appliedValues = null;
+        lastWritten = null;
+        ScheduleObsSync();
+        if (report) eyeSuspended = true;
+        SyncLiveSwitch(false);
+        status.Text = report ? "Original display settings restored." : "Choose a preset or adjust the sliders, then turn on Show on screen.";
         UpdateTray();
         return true;
     }
@@ -601,30 +471,49 @@ sealed partial class TuningWindow : Form
         return ramp;
     }
 
+    // Older call sites pass the first 13 values; everything else stays neutral.
     internal static ushort[] BuildRamp(ushort[] baseline, int gamma, int brightness, int contrast, int warmth,
         int exposure = 0, int shadows = 0, int highlights = 0, int red = 100, int green = 100, int blue = 100, int blackPoint = 0, int tint = 0, int dim = 0)
     {
+        return BuildRampFromValues(baseline, new[] { gamma, brightness, contrast, warmth, exposure, shadows, highlights,
+            red, green, blue, blackPoint, tint, dim });
+    }
+
+    internal static ushort[] BuildRampFromValues(ushort[] baseline, int[] raw)
+    {
+        var v = ColorEngine.Pad(raw);
         var ramp = new ushort[768];
-        double[] gains = { red / 100d, green / 100d * (1 - warmth * 0.002), blue / 100d * (1 - warmth * 0.005) };
-        double exposureScale = Math.Pow(2, exposure / 100d);
-        double black = blackPoint / 100d;
-        double dimScale = 1 - dim / 100d;
+        double warmth = v[ColorEngine.Warmth];
+        double[] gains = { v[ColorEngine.Red] / 100d, v[ColorEngine.Green] / 100d * (1 - warmth * 0.002), v[ColorEngine.Blue] / 100d * (1 - warmth * 0.005) };
+        double exposureScale = Math.Pow(2, v[ColorEngine.Exposure] / 100d);
+        double black = v[ColorEngine.BlackPoint] / 100d;
+        double dimScale = 1 - v[ColorEngine.Dim] / 100d;
+        int tint = v[ColorEngine.Tint];
         gains[1] *= 1 - Math.Max(0, tint) * 0.004;
         double greenTint = 1 - Math.Max(0, -tint) * 0.004;
         gains[0] *= greenTint;
         gains[2] *= greenTint;
+        int[] channelGamma = { v[ColorEngine.RedGamma], v[ColorEngine.GreenGamma], v[ColorEngine.BlueGamma] };
+        int[] channelLift = { v[ColorEngine.RedLift], v[ColorEngine.GreenLift], v[ColorEngine.BlueLift] };
+        double shadowAmount = v[ColorEngine.Shadows] / 25d, highlightAmount = v[ColorEngine.Highlights] / 25d;
+        double[] master = ColorEngine.CurveLut(v, 0);
         for (int channel = 0; channel < 3; channel++)
         {
             int offset = channel * 256;
+            double[] curve = ColorEngine.CurveLut(v, channel + 1);
+            double exponent = 10000d / (v[ColorEngine.Gamma] * channelGamma[channel]);
             for (int i = 0; i < 256; i++)
             {
-                double normalized = Math.Pow(Math.Max(0, (i / 255d - black) / (1 - black)), 100d / gamma);
+                double normalized = Math.Pow(Math.Max(0, (i / 255d - black) / (1 - black)), exponent);
                 double inverse = 1 - normalized;
-                double tonalAdjustment = normalized * inverse *
-                    (shadows / 25d * inverse + highlights / 25d * normalized);
+                double tonalAdjustment = normalized * inverse * (shadowAmount * inverse + highlightAmount * normalized);
                 normalized = (normalized + tonalAdjustment) * exposureScale;
-                double adjusted = ((normalized - 0.5) * contrast / 100d + 0.5 + brightness / 100d) * gains[channel] * dimScale;
-                double position = Math.Max(0, Math.Min(1, adjusted)) * 255;
+                double adjusted = ((normalized - 0.5) * v[ColorEngine.Contrast] / 100d + 0.5 +
+                    v[ColorEngine.Brightness] / 100d + channelLift[channel] / 100d) * gains[channel] * dimScale;
+                adjusted = Math.Max(0, Math.Min(1, adjusted));
+                if (curve != null) adjusted = ColorEngine.Eval(curve, adjusted);
+                if (master != null) adjusted = ColorEngine.Eval(master, adjusted);
+                double position = adjusted * 255;
                 int low = (int)position;
                 int high = Math.Min(low + 1, 255);
                 ramp[offset + i] = (ushort)Math.Round(baseline[offset + low] +
@@ -639,31 +528,14 @@ sealed partial class TuningWindow : Form
         using (var dialog = new SaveFileDialog { Filter = "Cube LUT (*.cube)|*.cube", FileName = "ScreenBooster.cube", DefaultExt = "cube" })
         {
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            var ramp = BuildRamp(Identity(), gamma.Value, brightness.Value, contrast.Value, warmth.Value,
-                exposure.Value, shadows.Value, highlights.Value, red.Value, green.Value, blue.Value, blackPoint.Value, tint.Value, dim.Value);
-            const int size = 33;
             try
             {
-                var output = new StringBuilder("TITLE \"ScreenBooster\"\nLUT_3D_SIZE 33\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n");
-                for (int b = 0; b < size; b++)
-                    for (int g = 0; g < size; g++)
-                        for (int r = 0; r < size; r++)
-                            output.AppendFormat(CultureInfo.InvariantCulture, "{0:F6} {1:F6} {2:F6}\n",
-                                Sample(ramp, 0, r, size), Sample(ramp, 256, g, size), Sample(ramp, 512, b, size));
-                File.WriteAllText(dialog.FileName, output.ToString(), new UTF8Encoding(false));
-                status.Text = "LUT exported from the current sliders.";
+                File.WriteAllText(dialog.FileName, CubeText(CurrentValues(), 33), new UTF8Encoding(false));
+                status.Text = "LUT exported from the current settings.";
             }
             catch (IOException ex) { status.Text = "LUT export failed: " + ex.Message; }
             catch (UnauthorizedAccessException) { status.Text = "Choose a folder you can write to."; }
         }
-    }
-
-    static double Sample(ushort[] ramp, int offset, int coordinate, int size)
-    {
-        double position = coordinate * 255d / (size - 1);
-        int low = (int)position;
-        int high = Math.Min(low + 1, 255);
-        return (ramp[offset + low] + (ramp[offset + high] - ramp[offset + low]) * (position - low)) / 65535d;
     }
 
     protected override void OnHandleCreated(EventArgs e)

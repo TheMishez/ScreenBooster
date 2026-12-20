@@ -81,7 +81,7 @@ sealed partial class TuningWindow
     {
         if (hint == null) return;
         hint.Text = registeredHotkeys[0] ? "Restore shortcut: " + ShortcutLabel(hotkeys[0]) :
-            "Preview reverts after 12 seconds unless you keep it.";
+            "Esc restores your display at any time.";
         for (int i = 0; i < hotkeys.Length; i++)
             if (hotkeys[i] != 0 && !registeredHotkeys[i])
             {
@@ -103,7 +103,8 @@ sealed partial class TuningWindow
         {
             tuningDisabled = false;
             RefreshActiveProfile();
-            if (original == null && resumeManualPreview) Preview();
+            if (original == null && resumeManualPreview && ApplyValues(CurrentValues(), false)) SyncLiveSwitch(true);
+            else EnsureEyeCare();
             resumeManualPreview = false;
             if (original == null && profileFailure == null) status.Text = "Tuning enabled. Focus a profiled game or preview your sliders.";
         }

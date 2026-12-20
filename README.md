@@ -1,42 +1,64 @@
 # ScreenBooster
 
-The interface is a sidebar app with rounded cards and drawn-on-demand controls (see `Theme.cs`). Colors and fonts live in the `Ui` class at the top of that file, so changing the look is a one-line edit. There are no extra dependencies and no animation timers, so an idle window uses no CPU.
+A lightweight Windows display tuner for NVIDIA and AMD graphics. Gamma, contrast, shadows, curves and per-channel controls, plus saturation, black & white and colorblind modes, presets, Eye Care, game profiles, a tray popup, OBS mirroring and Stream Deck control. One small .exe, no installer, no runtime dependencies.
 
-Portable Windows SDR display tuning. Extract the ZIP and run ScreenBooster.exe. Pick a display, choose a preset or set the sliders, then click **Try on display**. The preview expires after 12 seconds. **Keep preview** applies the settings until you restore the display or close the app. Escape restores the original gamma ramp while the window is focused. Ctrl+Alt+F10 restores it from another app if Windows can register the shortcut. Use Save preset or Load preset to keep custom settings in a portable .screenbooster file. Loading updates the sliders. Select Try on display to apply them.
+**Personal project.** ScreenBooster is made by Mish (EZGG) for his own use. It is not for sale and not a commercial product. The window layout takes its cues from GammaBoost+ on Steam; ScreenBooster is not affiliated with or endorsed by its makers, and uses its own names, artwork and code.
 
-Software brightness and color adjustment depend on the Windows display driver. Test on your SDR monitor first. HDR, exclusive fullscreen, and compatibility with other display utilities vary by driver and game. Saturation, and live OBS sync are outside this build. Export .cube creates a standard 33-point 3D LUT from the sliders for importing into a compatible editor. OBS's built-in Apply LUT filter uses a LUT image, so .cube needs conversion or a compatible OBS plugin.
+## Build
 
-To build from source on Windows with .NET Framework installed, run the following in PowerShell from this folder.
+On Windows with .NET Framework 4.x (already part of Windows 10/11), run this in PowerShell **from this folder**:
 
-    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /langversion:5 /target:winexe /resource:EZGG.png,ScreenBooster.EZGG.png /out:ScreenBooster.exe ScreenBooster.cs GameProfiles.cs Hotkeys.cs DisplayPreview.cs WorkspacePages.cs ToneGraph.cs WorkspaceSwitch.cs Theme.cs
+    cd C:\Users\igoha\Documents\GitHub\ScreenBooster
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /langversion:5 /target:winexe /r:System.Security.dll /resource:EZGG.png,ScreenBooster.EZGG.png /out:ScreenBooster.exe *.cs
 
-Run ScreenBooster.exe --self-test to check that the UI initializes and the neutral, gamma and warmth calculations work. The test does not modify your display.
+`ScreenBooster.exe --self-test` checks that the UI starts and the ramp, curve, color-matrix and share-code math behave. It doesn't touch your display.
 
+## How the effects work (and why it works on any GPU)
 
-## Automatic game profiles
+Everything goes through Windows, never a graphics-driver SDK:
 
-Choose the display to tune, then set the sliders or load a saved preset. In **Game profiles**, select **Assign current settings** and pick the executable for the game window. ScreenBooster stores a copy of the slider values for the current Windows user. Assign the same executable again to replace its settings.
+| Controls | How | Scope |
+|---|---|---|
+| Gamma, contrast, brightness, shadows, highlights, temperature, tint, dim, **curves**, **channels** | Windows display gamma ramp | the display you pick |
+| Saturation, vibrance, black & white, colorblind | Windows Magnification color effect | whole desktop |
+| Sharpen | Your monitor's own sharpness setting over DDC/CI | the display you pick, only if the monitor supports it |
 
-Keep ScreenBooster running or click **Hide to tray**. The tray menu shows the active profile and lets you pause or resume switching, reopen the window, or exit. Profile settings apply when the game is in the foreground and restore when another window takes focus. A kept manual preview takes priority until you restore it. Ctrl+Alt+F10 pauses switching and attempts to restore your original display settings.
+Limits: games in **exclusive fullscreen** can bypass both Windows paths, so use borderless windowed. Vibrance is an approximation (a gentle uniform boost). Colorblind modes are assists, not medical tools. If a driver feature such as AMD Adrenalin *Custom Color* or Windows Night Light keeps resetting the screen, ScreenBooster quietly puts your look back, and only shows a message after it has verifiably been reset several times in a row.
 
-To check focus switching on your hardware, use a subtle setting and a windowed game. Focus it, check the tray status after switching away, and verify that the original image returns each time.
+Esc (window focused) or **Ctrl+Alt+F10** (anywhere) restores the original display and clears the color effects.
 
-## Global hotkeys
+## Pages
 
-Open **Hotkeys** to pick a modifier combination and F1–F12, or leave an action disabled. Restore display defaults to Ctrl+Alt+F10. Restore also pauses game profiles so a focus change cannot immediately reapply them. Toggle tuning suspends display changes, then reenables them and resumes the focused game profile or previews the current sliders if manual tuning was active. Pause or resume game profiles only controls automatic switching. Shortcuts are stored for the current Windows user.
+- **Presets** are one-click looks in categories (dark scenes, color, everyday, accessibility, yours).
+- **Manual** has the comparison preview, a preset chip bar and the Adjust, Curves and Channels tabs. *Show on screen* applies live. *Test 12 s* applies and rolls back unless you press Keep.
+- **Eye Care** warms and dims the picture on top of any preset, with an hour-based schedule and break reminders.
+- **My presets** holds saved presets (`%APPDATA%\ScreenBooster\Presets`), with import and export.
+- **Game profiles** switch settings when a game's window gets focus.
+- **OBS Studio** and **Stream Deck** are described below.
+- **Hotkeys** are global shortcuts. **About** shows what's working on your machine and the start-with-Windows switch.
 
-The tray menu reports the active game profile and selected monitor, whether manual tuning is active, and whether switching is paused or waiting. If Windows rejects the display ramp, check the reported reason. Verify Alt-Tab, game exit, and a change of selected monitor on your own hardware before relying on automatic switching with exclusive fullscreen or HDR.
+Right-click the tray icon for the quick popup: power, preset grid, screen dim, Eye Care, profiles, display picker, reset and quit. Left-click shows or hides the window.
 
+## OBS Studio
 
-## In-app display preview
+OBS can't see display-level changes, so ScreenBooster mirrors your look into OBS. In OBS: *Tools > WebSocket Server Settings > Enable WebSocket server* (OBS 28 or newer, password optional). In ScreenBooster open **OBS Studio**, enter the password, Connect, pick your Game Capture or Display Capture source and turn on **Mirror to OBS**. ScreenBooster adds an *Apply LUT* filter named "ScreenBooster" to that source and keeps it matched to what you see, including curves, channels, color effects and Eye Care. Turning Mirror off, or restoring the display, removes the effect from the stream. The password is stored encrypted for your Windows account.
 
-Select a monitor and click **Live**. The preview uses a downscaled Windows desktop capture at up to four frames per second. Tone and Color sliders update the preview without changing your display. Use **Compare** and drag the divider to compare the source frame, or turn **Live** off to stop capture and keep adjusting a still frame. Minimizing or hiding the window also stops capture. The preview frame is held in memory.
+## Stream Deck
 
-On Windows builds that support capture exclusion, ScreenBooster asks Windows to exclude its own window while live capture is running. If Windows cannot exclude it on the selected display, move ScreenBooster to another monitor to use Live. Some fullscreen games or protected content may appear black. The preview approximates SDR adjustments. Use **Try on display** to verify the result on the monitor, then **Keep preview** to retain the adjustment.
+No plugin needed. Open **Stream Deck**, click *Create shortcut files* (they appear in Documents\ScreenBooster Stream Deck), then in the Stream Deck app drag a *System > Open* action onto a key and choose one of the files. Each shortcut launches `ScreenBooster.exe` with a command, which hands it to the running window and exits:
+
+    ScreenBooster.exe --power | --on | --off | --reset | --show
+    ScreenBooster.exe --preset "Vivid Pop" | --next | --prev
+    ScreenBooster.exe --set gamma=1.10 | --add brightness=1 | --set dim=20 | --set contrast=1.20
+    ScreenBooster.exe --eyecare on|off|toggle
+    ScreenBooster.exe --display 2 | --display next
+
+Setting names: gamma, brightness, contrast, temperature, exposure, shadows, highlights, red, green, blue, blackpoint, tint, dim, redgamma, greengamma, bluegamma, redblack, greenblack, blueblack, saturation, vibrance, bw, sharpen, colorblind, colorblindstrength.
 
 ## Share presets
 
-Open **Community** and click **Copy current preset code**. Paste the code into a message. The recipient can open **Community**, paste the code, and click **Load in display editor**. Codes contain the slider values and format version. Loading a code puts the settings in the editor without applying them to a monitor. Preset codes work offline and are separate from the existing preset files.
+**Community** > *Copy current preset code* gives a short text code (`SB2:`) with every value including curves. Paste a friend's code and load it into Manual. Older `SB1:` codes still load. Codes work offline.
 
-The display editor opens with a built-in calibration image and RGB tone-response graph. Start Live to compare the selected display instead. The graph and test image update as you adjust the sliders.
+## Black level chart
 
+The comparison starts on a black level chart (patches 1 to 15, 20, 25, 30, 40 and 255 on black). Raise gamma or shadows until the dimmest patches you care about separate from the background, but not so far that the background itself turns gray.

@@ -21,6 +21,7 @@ sealed partial class TuningWindow
     Bitmap rendered;
     byte[] pixelBuffer;
     ushort[] previewRamp;
+    float[] previewMatrix;
     bool excludedFromCapture;
     bool updateHistogram = true;
 
@@ -183,9 +184,11 @@ sealed partial class TuningWindow
     ushort[] GetPreviewRamp()
     {
         if (previewRamp == null)
-            previewRamp = BuildRamp(Identity(), gamma.Value, brightness.Value, contrast.Value, warmth.Value,
-                exposure.Value, shadows.Value, highlights.Value, red.Value, green.Value, blue.Value,
-                blackPoint.Value, tint.Value, dim.Value);
+        {
+            var values = CurrentValues();
+            previewRamp = BuildRampFromValues(Identity(), values);
+            previewMatrix = ColorEngine.ColorMatrix(values);
+        }
         return previewRamp;
     }
 
@@ -234,7 +237,8 @@ sealed partial class TuningWindow
             try { Marshal.Copy(source.Scan0, pixelBuffer, 0, pixelBuffer.Length); }
             finally { captured.UnlockBits(source); }
             if (updateHistogram) UpdatePreviewHistogram(pixelBuffer);
-            ApplyPreviewRamp(pixelBuffer, GetPreviewRamp());
+            var shownRamp = GetPreviewRamp();
+            ApplyPreviewRamp(pixelBuffer, shownRamp, previewMatrix);
             var output = rendered.LockBits(frame, ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
             try { Marshal.Copy(pixelBuffer, 0, output.Scan0, pixelBuffer.Length); }
             finally { rendered.UnlockBits(output); }
@@ -299,7 +303,10 @@ sealed partial class TuningWindow
             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
     }
 
-    static void ApplyPreviewRamp(byte[] pixels, ushort[] ramp)
+    static void ApplyPreviewRamp(byte[] pixels, ushort[] ramp) { ApplyPreviewRamp(pixels, ramp, null); }
+
+    // Same order as the real display: color matrix first, then the per-channel ramp.
+    static void ApplyPreviewRamp(byte[] pixels, ushort[] ramp, float[] matrix)
     {
         var blue = new byte[256];
         var green = new byte[256];
@@ -310,11 +317,27 @@ sealed partial class TuningWindow
             green[i] = (byte)(ramp[256 + i] / 257);
             red[i] = (byte)(ramp[i] / 257);
         }
+        int[] m = null;
+        if (matrix != null)
+        {
+            m = new int[9];
+            for (int i = 0; i < 9; i++) m[i] = (int)Math.Round(matrix[i] * 256);
+        }
         for (int i = 0; i < pixels.Length; i += 4)
         {
-            pixels[i] = blue[pixels[i]];
-            pixels[i + 1] = green[pixels[i + 1]];
-            pixels[i + 2] = red[pixels[i + 2]];
+            int b = pixels[i], g = pixels[i + 1], r = pixels[i + 2];
+            if (m != null)
+            {
+                int nr = (m[0] * r + m[1] * g + m[2] * b) >> 8;
+                int ng = (m[3] * r + m[4] * g + m[5] * b) >> 8;
+                int nb = (m[6] * r + m[7] * g + m[8] * b) >> 8;
+                r = nr < 0 ? 0 : nr > 255 ? 255 : nr;
+                g = ng < 0 ? 0 : ng > 255 ? 255 : ng;
+                b = nb < 0 ? 0 : nb > 255 ? 255 : nb;
+            }
+            pixels[i] = blue[b];
+            pixels[i + 1] = green[g];
+            pixels[i + 2] = red[r];
         }
     }
 

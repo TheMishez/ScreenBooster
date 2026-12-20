@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 sealed partial class TuningWindow
 {
-    const string SharePrefix = "SB1:";
+    const string SharePrefix = "SB2:", LegacySharePrefix = "SB1:";
     Control manualPage;
     Control visiblePage;
     FlowLayoutPanel workspaceNav;
@@ -29,12 +29,12 @@ sealed partial class TuningWindow
         var rail = new BufferedTable
         {
             Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty,
-            Padding = new Padding(12, 16, 12, 14), BackColor = Ui.Rail
+            Padding = new Padding(12, 12, 12, 12), BackColor = Ui.Rail
         };
         rail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        rail.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
+        rail.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
         rail.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        rail.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+        rail.RowStyles.Add(new RowStyle(SizeType.Absolute, 90));
         rail.Controls.Add(BuildHeader(), 0, 0);
         workspaceNav = new BufferedFlow
         {
@@ -80,30 +80,57 @@ sealed partial class TuningWindow
         shell.Controls.Add(content, 1, 0);
 
         var gallery = BuildPresetGallery();
+        var eyeCare = BuildEyeCarePage();
         var community = BuildCommunityPage();
+        var library = BuildLibraryPage();
         profilesPage = BuildProfilesPage();
+        var obsPage = BuildObsPage();
+        var deckPage = BuildStreamDeckPage();
         hotkeysPage = BuildHotkeysPage();
-        FlatButton galleryNav = null;
-        FlatButton communityNav = null;
-        FlatButton profilesNav = null;
-        FlatButton hotkeysNav = null;
+        var aboutPage = BuildAboutPage();
+
+        FlatButton galleryNav = null, eyeNav = null, communityNav = null, libraryNav = null,
+            profilesNav = null, obsNav = null, deckNav = null, hotkeysNav = null, aboutNav = null;
         galleryNav = AddNavigation("Presets", "\uE790", "One-click looks for the selected display",
-            () => OpenWorkspacePage(gallery, galleryNav));
-        manualNav = AddNavigation("Display editor", "\uE7F4", "Fine-tune and compare before you apply it",
+            () => { RebuildPresetViews(); OpenWorkspacePage(gallery, galleryNav); });
+        manualNav = AddNavigation("Manual", "\uE7F4", "Fine-tune, compare, then show it on screen",
             () => OpenWorkspacePage(manualPage, manualNav));
+        eyeNav = AddNavigation("Eye Care", "\uE7B3", "Warmer, dimmer evenings with an automatic schedule",
+            () => OpenWorkspacePage(eyeCare, eyeNav));
         communityNav = AddNavigation("Community", "\uE716", "Share your settings with a preset code",
             () => OpenWorkspacePage(community, communityNav));
+        AddNavigationHeading("LIBRARY");
+        libraryNav = AddNavigation("My presets", "\uE8F1", "Presets you saved or imported",
+            () => { RebuildPresetViews(); OpenWorkspacePage(library, libraryNav); });
         profilesNav = AddNavigation("Game profiles", "\uE7FC", "Switch settings automatically when a game is focused",
             () => { RefreshProfilesList(); OpenWorkspacePage(profilesPage, profilesNav); });
-        hotkeysNav = AddNavigation("Hotkeys", "\uE765", "Global shortcuts that work in any app",
+        AddNavigationHeading("CONNECTIONS");
+        obsNav = AddNavigation("OBS Studio", "\uE714", "Make your stream show what you see",
+            () => OpenWorkspacePage(obsPage, obsNav));
+        deckNav = AddNavigation("Stream Deck", "\uE765", "Control ScreenBooster from Stream Deck keys",
+            () => OpenWorkspacePage(deckPage, deckNav));
+        AddNavigationHeading("MORE");
+        hotkeysNav = AddNavigation("Hotkeys", "\uEDA7", "Global shortcuts that work in any app",
             () => { LoadHotkeySelectors(); OpenWorkspacePage(hotkeysPage, hotkeysNav); });
-        foreach (var page in new[] { gallery, community, profilesPage, hotkeysPage, manual })
+        aboutNav = AddNavigation("About", "\uE946", "What ScreenBooster is, and what's working",
+            () => { RefreshDiagnostics(); OpenWorkspacePage(aboutPage, aboutNav); });
+        foreach (var page in new[] { gallery, eyeCare, community, library, profilesPage, obsPage, deckPage, hotkeysPage, aboutPage, manual })
         {
             page.Visible = false;
             pages.Controls.Add(page);
         }
         Controls.Add(shell);
         OpenWorkspacePage(manual, manualNav);
+    }
+
+    void AddNavigationHeading(string text)
+    {
+        var label = new Label
+        {
+            Text = text, AutoSize = false, Size = new Size(172, 26), ForeColor = Ui.Muted, Font = Ui.Section,
+            TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(14, 0, 0, 2), Margin = new Padding(0, 6, 0, 0)
+        };
+        workspaceNav.Controls.Add(label);
     }
 
     Control BuildTopBar()
@@ -161,8 +188,8 @@ sealed partial class TuningWindow
     {
         var button = new FlatButton
         {
-            Text = text, Kind = ButtonKind.Nav, Glyph = glyph, AutoSize = false, Size = new Size(172, 40),
-            MinimumSize = Size.Empty, Margin = new Padding(0, 0, 0, 4), Tag = subtitle
+            Text = text, Kind = ButtonKind.Nav, Glyph = glyph, AutoSize = false, Size = new Size(172, 36),
+            MinimumSize = Size.Empty, Margin = new Padding(0, 0, 0, 2), Tag = subtitle
         };
         button.Click += (sender, args) => action();
         workspaceNav.Controls.Add(button);
@@ -177,116 +204,14 @@ sealed partial class TuningWindow
         workspaceSubtitle.Text = (string)selected.Tag;
         if (page != manualPage) StopLivePreview();
         if (visiblePage != null && visiblePage != page) visiblePage.Hide();
-        foreach (FlatButton button in workspaceNav.Controls)
-            button.Selected = button == selected;
+        foreach (Control control in workspaceNav.Controls)
+        {
+            var button = control as FlatButton;
+            if (button != null) button.Selected = button == selected;
+        }
         page.Show();
         page.BringToFront();
         visiblePage = page;
-    }
-
-    // ---- Presets ----
-
-    Control BuildPresetGallery()
-    {
-        var grid = new BufferedTable { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 4, Margin = Padding.Empty };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 12));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 12));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 172));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 172));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var title = LabelFor("Built-in presets");
-        title.ForeColor = muted;
-        title.Font = Ui.Strong;
-        title.Margin = Padding.Empty;
-        grid.Controls.Add(title, 0, 0);
-        grid.SetColumnSpan(title, 5);
-        AddPresetCard(grid, 0, "Shadow detail", "Lift midtones in dark scenes", () => SetValues(135, 0, 100, 0), 135, 0, 100, 0, 100, 0);
-        AddPresetCard(grid, 1, "Crisp", "A brighter midrange and firmer contrast", () => SetValues(110, 0, 110, 0), 110, 0, 110, 0, 100, 0);
-        AddPresetCard(grid, 2, "Late night", "A warmer, softer display", () => SetValues(100, -5, 100, 35), 100, -5, 100, 35, 100, 0);
-        AddPresetCard(grid, 3, "Soft evening", "Warm highlights with less glare", () => { SetValues(105, 0, 95, 22); dim.Value = 12; }, 105, 0, 95, 22, 100, 12);
-        AddPresetCard(grid, 4, "Cool daylight", "Cooler whites and cleaner highlights", () => { SetValues(108, 0, 103, 0); red.Value = 91; }, 108, 0, 103, 0, 91, 0);
-        AddPresetCard(grid, 5, "Neutral", "Return sliders to their defaults", () => SetValues(100, 0, 100, 0), 100, 0, 100, 0, 100, 0);
-        return grid;
-    }
-
-    void AddPresetCard(TableLayoutPanel grid, int index, string title, string description, Action load,
-        int g, int b, int c, int w, int r, int d)
-    {
-        var card = new PresetCard(title, description, new[] { g, b, c, w, r, d });
-        card.Click += (sender, args) =>
-        {
-            load();
-            status.Text = title + " loaded into the editor.";
-            OpenWorkspacePage(manualPage, manualNav);
-        };
-        grid.Controls.Add(card, (index % 3) * 2, 1 + index / 3);
-    }
-
-    // Each card draws a gray ramp run through that preset's own curve, so you can see what it does.
-    sealed class PresetCard : Button
-    {
-        readonly string description;
-        readonly Color[] strip = new Color[32];
-        bool hot;
-
-        public PresetCard(string title, string caption, int[] sample)
-        {
-            Text = title;
-            description = caption;
-            AccessibleDescription = caption;
-            Dock = DockStyle.Fill;
-            Margin = new Padding(0, 0, 0, 12);
-            FlatStyle = FlatStyle.Flat;
-            Cursor = Cursors.Hand;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            var ramp = BuildRamp(Identity(), sample[0], sample[1], sample[2], sample[3], 0, 0, 0, sample[4], 100, 100, 0, 0, sample[5]);
-            for (int i = 0; i < strip.Length; i++)
-            {
-                int level = i * 255 / (strip.Length - 1);
-                strip[i] = Color.FromArgb(ramp[level] / 257, ramp[256 + level] / 257, ramp[512 + level] / 257);
-            }
-        }
-
-        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot = true; Invalidate(); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hot = false; Invalidate(); }
-        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
-        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.Clear(Parent == null ? Ui.Bg : Parent.BackColor);
-            if (Width < 60 || Height < 60) return;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float scale = g.DpiX / 96f;
-            using (var path = Ui.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 16 * scale))
-            {
-                using (var fill = new SolidBrush(hot ? Ui.CardHover : Ui.Card)) g.FillPath(fill, path);
-                var edge = Focused && ShowFocusCues ? Ui.Accent : hot ? Ui.Mix(Ui.Line, Ui.Accent, 0.55) : Ui.Line;
-                using (var border = new Pen(edge)) g.DrawPath(border, path);
-            }
-            var area = new RectangleF(14 * scale, 14 * scale, Width - 28 * scale, 62 * scale);
-            using (var clip = Ui.Round(area, 10 * scale))
-            {
-                var state = g.Save();
-                g.SetClip(clip);
-                float step = area.Width / strip.Length;
-                for (int i = 0; i < strip.Length; i++)
-                    using (var brush = new SolidBrush(strip[i]))
-                        g.FillRectangle(brush, area.X + i * step, area.Y, step + 1, area.Height);
-                g.Restore(state);
-            }
-            int x = (int)(16 * scale);
-            var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
-                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-            TextRenderer.DrawText(g, Text, Ui.Heading, new Rectangle(x, (int)(area.Bottom + 10 * scale), Width - 2 * x, (int)(28 * scale)), Ui.Text, flags);
-            TextRenderer.DrawText(g, description, Font, new Rectangle(x, (int)(area.Bottom + 40 * scale), Width - 2 * x, (int)(22 * scale)), Ui.Muted, flags);
-        }
     }
 
     // ---- Community ----
@@ -335,7 +260,7 @@ sealed partial class TuningWindow
         importRows.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         importRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
         importRows.Controls.Add(CardTitle("Import a preset code"), 0, 0);
-        importRows.Controls.Add(CardNote("Paste a code from a friend, then load it into the display editor."), 0, 1);
+        importRows.Controls.Add(CardNote("Paste a code from a friend, then load it into the Manual page."), 0, 1);
         var inputBack = new Card
         {
             Dock = DockStyle.Fill, Radius = 10, BackColor = Ui.Field,
@@ -343,7 +268,7 @@ sealed partial class TuningWindow
         };
         var input = new TextBox
         {
-            Dock = DockStyle.Fill, Multiline = true, MaxLength = 256, ScrollBars = ScrollBars.None,
+            Dock = DockStyle.Fill, Multiline = true, MaxLength = 400, ScrollBars = ScrollBars.None,
             BackColor = Ui.Field, ForeColor = Ui.Text, BorderStyle = BorderStyle.None, Font = Ui.Mono,
             AccessibleName = "Preset code"
         };
@@ -361,7 +286,7 @@ sealed partial class TuningWindow
             }
             catch (System.Runtime.InteropServices.ExternalException) { result.ForeColor = Ui.Danger; result.Text = "Clipboard is busy. Try pasting again."; }
         });
-        AddButton(inbound, "Load in display editor", () =>
+        AddButton(inbound, "Load in Manual", () =>
         {
             var values = ReadShareCode(input.Text);
             if (values == null)
@@ -370,9 +295,9 @@ sealed partial class TuningWindow
                 result.Text = "That code is invalid or uses an unsupported preset version.";
                 return;
             }
-            var sliders = PresetControls();
-            for (int i = 0; i < sliders.Length; i++) sliders[i].Value = values[i];
-            status.Text = "Shared preset loaded. Start Live to compare or save it as a preset.";
+            SetAll(values);
+            MarkCustom();
+            status.Text = "Shared preset loaded. Turn on Show on screen to see it, or save it as a preset.";
             result.Text = "";
             OpenWorkspacePage(manualPage, manualNav);
         }, ButtonKind.Primary);
@@ -410,10 +335,19 @@ sealed partial class TuningWindow
 
     int[] ReadShareCode(string text)
     {
-        if (text == null || text.Length > 256) return null;
+        if (text == null || text.Length > 400) return null;
         text = text.Trim();
-        return text.StartsWith(SharePrefix, StringComparison.Ordinal) ?
-            ParseProfile(text.Substring(SharePrefix.Length).Split(',')) : null;
+        if (text.StartsWith(SharePrefix, StringComparison.Ordinal))
+        {
+            var fields = text.Substring(SharePrefix.Length).Split(',');
+            return fields.Length == ColorEngine.Count ? ParseProfile(fields) : null;
+        }
+        if (text.StartsWith(LegacySharePrefix, StringComparison.Ordinal))
+        {
+            var fields = text.Substring(LegacySharePrefix.Length).Split(',');
+            return fields.Length == ColorEngine.LegacyCount ? ParseProfile(fields) : null;
+        }
+        return null;
     }
 
     internal bool CheckShareCode()
@@ -424,8 +358,10 @@ sealed partial class TuningWindow
         if (decoded == null || decoded.Length != values.Length) return false;
         for (int i = 0; i < values.Length; i++)
             if (decoded[i] != values[i].Value) return false;
-        return ReadShareCode(code.Replace("SB1:", "SB9:")) == null &&
-            ReadShareCode("SB1:999" + code.Substring(code.IndexOf(','))) == null &&
-            ReadShareCode("SB1:100") == null;
+        var legacy = ReadShareCode("SB1:110,0,100,0,0,0,0,100,100,100,0,0,0");
+        return legacy != null && legacy[0] == 110 && legacy[ColorEngine.Saturation] == 100 &&
+            ReadShareCode(code.Replace("SB2:", "SB9:")) == null &&
+            ReadShareCode("SB2:999" + code.Substring(code.IndexOf(','))) == null &&
+            ReadShareCode("SB1:100") == null && ReadShareCode("SB2:100") == null;
     }
 }
