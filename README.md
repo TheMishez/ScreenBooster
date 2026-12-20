@@ -4,6 +4,21 @@ A lightweight Windows display tuner for NVIDIA and AMD graphics. Gamma, contrast
 
 **Personal project.** ScreenBooster is made by Mish (EZGG) for his own use. It is not for sale and not a commercial product. The window layout takes its cues from GammaBoost+ on Steam; ScreenBooster is not affiliated with or endorsed by its makers, and uses its own names, artwork and code.
 
+## Screenshots
+
+Click any picture to see it full size.
+
+| | |
+|---|---|
+| ![Manual page with compare view](docs/manual.png) | ![Presets](docs/presets.png) |
+| **Manual:** compare, tone graph, Adjust tab | **Presets:** categorized one-click looks |
+| ![Curves tab](docs/curves.png) | ![Channels tab](docs/channels.png) |
+| **Curves:** master, red, green, blue | **Channels:** gain, gamma, black level |
+| ![Eye Care](docs/eyecare.png) | ![OBS Studio](docs/obs.png) |
+| **Eye Care:** schedule and break reminders | **OBS Studio:** show your look on stream |
+| ![Tray menu settings](docs/traymenu.png) | ![Tray popup](docs/tray.png) |
+| **Tray menu:** choose your own tiles | **Tray popup:** right-click the tray icon |
+
 ## Build
 
 On Windows with .NET Framework 4.x (already part of Windows 10/11), run this in PowerShell **from this folder**:
@@ -66,3 +81,11 @@ Setting names: gamma, brightness, contrast, temperature, exposure, shadows, high
 ## Black level chart
 
 The comparison starts on a black level chart (patches 1 to 15, 20, 25, 30, 40 and 255 on black). Raise gamma or shadows until the dimmest patches you care about separate from the background, but not so far that the background itself turns gray.
+
+## Good to know
+
+- **Borderless windowed.** Exclusive-fullscreen games can bypass Windows' color paths. Use borderless windowed in games.
+- **Color effects are desktop-wide.** Saturation, vibrance, black & white and colorblind apply to every monitor at once (a Windows limit). Gamma, contrast, shadows, curves and channels apply per monitor.
+- **Sharpen needs monitor support.** It drives the monitor's own sharpness control over DDC/CI, so it only works if your monitor exposes it.
+- **Anti-cheat and tournaments.** ScreenBooster does not touch game processes or memory. It only changes Windows display settings, like f.lux or a driver color panel. Rules differ per league, so check yours (for example FACEIT or tournament rules) before using display tweaks in competitive play.
+- **Reset.** Esc, Ctrl+Alt+F10, the Reset button in the tray popup, or closing the app from the tray restores your original display settings.
