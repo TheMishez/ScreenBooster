@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 sealed partial class TuningWindow
 {
-    readonly Timer captureTimer = new Timer { Interval = 250 };
+    readonly Timer captureTimer = new Timer { Interval = 80 };
     readonly PictureBox previewImage = new PictureBox
     {
         Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom,
@@ -46,7 +46,7 @@ sealed partial class TuningWindow
             else StopLivePreview();
         };
         bar.Controls.Add(liveSwitch);
-        AddButton(bar, "Test image", () => { StopLivePreview(); LoadTestImage(); }).Margin = new Padding(0, 0, 6, 0);
+        AddButton(bar, "Shadow test", () => { StopLivePreview(); LoadTestImage(); }).Margin = new Padding(0, 0, 6, 0);
         showOriginal = new WorkspaceSwitch("Compare", 104) { Enabled = false, Checked = true };
         showOriginal.CheckedChanged += (sender, args) => RefreshPreviewFrame();
         bar.Controls.Add(showOriginal);
@@ -121,7 +121,7 @@ sealed partial class TuningWindow
         }
 
         var bounds = choice.Screen.Bounds;
-        int width = Math.Min(640, bounds.Width);
+        int width = CaptureWidth(bounds);
         int height = Math.Max(1, (int)Math.Round((double)bounds.Height * width / bounds.Width));
         if (captured == null || captured.Width != width || captured.Height != height)
         {
@@ -141,6 +141,15 @@ sealed partial class TuningWindow
         showOriginal.Enabled = true;
         captureStatus.Text = "Live • Slider changes are shown here before you apply them.";
         ShowPreviewFrame();
+    }
+
+    // Capture at roughly the size the preview is drawn, so it stays sharp. Capped to keep Live cheap.
+    int CaptureWidth(Rectangle bounds)
+    {
+        double fit = Math.Min((double)previewImage.ClientSize.Width / bounds.Width,
+            (double)previewImage.ClientSize.Height / bounds.Height);
+        int width = (int)Math.Round(bounds.Width * Math.Min(1.0, fit));
+        return Math.Max(320, Math.Min(Math.Min(1280, bounds.Width), width));
     }
 
     static bool CopyDesktop(Rectangle bounds, Bitmap frame)
@@ -180,47 +189,39 @@ sealed partial class TuningWindow
         return previewRamp;
     }
 
+    // Black level chart for lifting shadows in games: near-black patches on a pure black background.
+    // Raise gamma or shadows until the dim patches separate from the background, but not so far that
+    // the background itself turns gray. Compare shows the unadjusted frame next to the adjusted one.
     void LoadTestImage()
     {
-        const int width = 640;
-        const int height = 360;
+        const int width = 1280;
+        const int height = 720;
+        const int patchWidth = 150, patchHeight = 100, gapX = 70, gapY = 54;
+        int[] levels = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 25, 30, 40, 255 };
         ClearPreviewImage();
         captured = new Bitmap(width, height, PixelFormat.Format32bppRgb);
         rendered = new Bitmap(width, height, PixelFormat.Format32bppRgb);
         pixelBuffer = new byte[width * height * 4];
+        int left = (width - (5 * patchWidth + 4 * gapX)) / 2;
+        int top = (height - (4 * patchHeight + 3 * gapY)) / 2;
         using (var canvas = Graphics.FromImage(captured))
+        using (var labelFont = new Font("Segoe UI", 11f))
+        using (var labelBrush = new SolidBrush(Color.FromArgb(150, 150, 150)))
         {
-            canvas.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (var sky = new System.Drawing.Drawing2D.LinearGradientBrush(
-                new Rectangle(0, 0, width, height), Color.FromArgb(27, 46, 80), Color.FromArgb(230, 156, 84), 85))
-                canvas.FillRectangle(sky, 0, 0, width, height);
-            using (var sun = new SolidBrush(Color.FromArgb(248, 203, 141)))
-                canvas.FillEllipse(sun, 448, 51, 63, 63);
-            int[][] peaks = {
-                new[] { 130, 104, 145, 120, 185, 143, 164, 120 },
-                new[] { 190, 147, 180, 155, 213, 170, 205, 158 },
-                new[] { 221, 209, 226, 193, 242, 221, 202, 226 }
-            };
-            var layers = new[] { Color.FromArgb(62, 73, 98), Color.FromArgb(44, 58, 74), Color.FromArgb(23, 32, 45) };
-            for (int layer = 0; layer < layers.Length; layer++)
+            canvas.Clear(Color.Black);
+            canvas.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            for (int i = 0; i < levels.Length; i++)
             {
-                var points = new Point[peaks[layer].Length + 2];
-                for (int i = 0; i < peaks[layer].Length; i++)
-                    points[i] = new Point(i * width / (peaks[layer].Length - 1), peaks[layer][i]);
-                points[points.Length - 2] = new Point(width, height);
-                points[points.Length - 1] = new Point(0, height);
-                using (var land = new SolidBrush(layers[layer])) canvas.FillPolygon(land, points);
-            }
-            for (int i = 0; i < 12; i++)
-            {
-                int gray = (int)Math.Round(i * 255 / 11d);
-                using (var swatch = new SolidBrush(Color.FromArgb(gray, gray, gray)))
-                    canvas.FillRectangle(swatch, 20 + i * 50, height - 45, 50, 20);
+                int x = left + (i % 5) * (patchWidth + gapX);
+                int y = top + (i / 5) * (patchHeight + gapY);
+                using (var patch = new SolidBrush(Color.FromArgb(levels[i], levels[i], levels[i])))
+                    canvas.FillRectangle(patch, x, y, patchWidth, patchHeight);
+                canvas.DrawString(levels[i].ToString(), labelFont, labelBrush, x, y - 24);
             }
         }
         updateHistogram = true;
         showOriginal.Enabled = true;
-        captureStatus.Text = "Test image  ·  Drag the divider to compare";
+        captureStatus.Text = "Black level test  ·  Lift until patches 2–3 show, but keep the background black";
         ShowPreviewFrame();
     }
 
@@ -300,11 +301,20 @@ sealed partial class TuningWindow
 
     static void ApplyPreviewRamp(byte[] pixels, ushort[] ramp)
     {
+        var blue = new byte[256];
+        var green = new byte[256];
+        var red = new byte[256];
+        for (int i = 0; i < 256; i++)
+        {
+            blue[i] = (byte)(ramp[512 + i] / 257);
+            green[i] = (byte)(ramp[256 + i] / 257);
+            red[i] = (byte)(ramp[i] / 257);
+        }
         for (int i = 0; i < pixels.Length; i += 4)
         {
-            pixels[i] = (byte)(ramp[512 + pixels[i]] / 257);
-            pixels[i + 1] = (byte)(ramp[256 + pixels[i + 1]] / 257);
-            pixels[i + 2] = (byte)(ramp[pixels[i + 2]] / 257);
+            pixels[i] = blue[pixels[i]];
+            pixels[i + 1] = green[pixels[i + 1]];
+            pixels[i + 2] = red[pixels[i + 2]];
         }
     }
 

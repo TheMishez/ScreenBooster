@@ -12,7 +12,9 @@ sealed partial class TuningWindow
             Text = label;
             AccessibleName = label;
             AutoSize = false;
-            Size = new Size(width, 36);
+            int needed = TextRenderer.MeasureText(label, Ui.Body, Size.Empty,
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + 54;
+            Size = new Size(Math.Max(width, needed), 36);
             Margin = new Padding(0, 0, 6, 0);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
