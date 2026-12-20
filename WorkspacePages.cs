@@ -81,9 +81,10 @@ sealed partial class TuningWindow
         var deckPage = BuildStreamDeckPage();
         hotkeysPage = BuildHotkeysPage();
         var aboutPage = BuildAboutPage();
+        var trayPage = BuildTrayMenuPage();
 
         FlatButton galleryNav = null, eyeNav = null, communityNav = null, libraryNav = null,
-            profilesNav = null, obsNav = null, deckNav = null, hotkeysNav = null, aboutNav = null;
+            profilesNav = null, obsNav = null, deckNav = null, hotkeysNav = null, aboutNav = null, trayNav = null;
         galleryNav = AddNavigation("Presets", "\uE790", "One-click looks for the selected display",
             () => { RebuildPresetViews(); OpenWorkspacePage(gallery, galleryNav); });
         manualNav = AddNavigation("Manual", "\uE7F4", "Fine-tune, compare, then show it on screen",
@@ -103,11 +104,13 @@ sealed partial class TuningWindow
         deckNav = AddNavigation("Stream Deck", "\uE765", "Control ScreenBooster from Stream Deck keys",
             () => OpenWorkspacePage(deckPage, deckNav));
         AddNavigationHeading("MORE");
+        trayNav = AddNavigation("Tray menu", "\uE8A1", "Choose the tiles in the tray popup",
+            () => { RefreshTrayPage(); OpenWorkspacePage(trayPage, trayNav); });
         hotkeysNav = AddNavigation("Hotkeys", "\uEDA7", "Global shortcuts that work in any app",
             () => { LoadHotkeySelectors(); OpenWorkspacePage(hotkeysPage, hotkeysNav); });
         aboutNav = AddNavigation("About", "\uE946", "What ScreenBooster is, and what's working",
             () => { RefreshDiagnostics(); OpenWorkspacePage(aboutPage, aboutNav); });
-        foreach (var page in new[] { gallery, eyeCare, community, library, profilesPage, obsPage, deckPage, hotkeysPage, aboutPage, manual })
+        foreach (var page in new[] { gallery, eyeCare, community, library, profilesPage, obsPage, deckPage, hotkeysPage, aboutPage, trayPage, manual })
         {
             page.Visible = false;
             pages.Controls.Add(page);

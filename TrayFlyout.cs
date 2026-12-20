@@ -128,9 +128,8 @@ sealed partial class TuningWindow
             Controls.AddRange(new Control[] { power, name, sub, hotkey });
 
             var grid = new FlowLayoutPanel { Location = new Point(14, 74), Size = new Size(300, 136), BackColor = Ui.Card, Margin = Padding.Empty };
-            foreach (string preset in TrayPresets)
+            foreach (var def in owner.TrayDefs())
             {
-                var def = FindBuiltIn(preset);
                 var tile = new TrayTile(def);
                 var captured = def;
                 tile.Click += (sender, args) => { owner.UsePreset(captured.Name, captured.Values, true); Sync(); };
